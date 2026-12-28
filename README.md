@@ -1,6 +1,6 @@
 # PavlovFix – HDR & Controller Edition
 
-An unofficial development fork of [Call of Duty Pavlov Fix by TGP482](https://github.com/TGP482/CallofDuty-PavlovFix). TGP482 created the mod and its foundation, including controller support, widescreen fixes and the in-game settings menu. For the original releases and support, visit [the upstream project](https://github.com/TGP482/CallofDuty-PavlovFix/releases).
+An unofficial fork of [Call of Duty Pavlov Fix by TGP482](https://github.com/TGP482/CallofDuty-PavlovFix). TGP482 created the mod and its foundation, including controller support, widescreen fixes and the in-game settings menu. For the original releases and support, visit [the upstream project](https://github.com/TGP482/CallofDuty-PavlovFix/releases).
 
 This edition focuses on the **Call of Duty and United Offensive single-player campaigns** on Windows. The changes here were developed by mrsaliericz with AI assistance. Please report issues specific to this edition here.
 
@@ -15,22 +15,54 @@ This edition focuses on the **Call of Duty and United Offensive single-player ca
 
 To uninstall, remove the files listed in the ZIP and the generated icon archives, then restore your backup. Keep the original game archives.
 
-## What changes in the campaigns
+## What's new compared with the original PavlovFix
 
-- **HDR** — HDR uses **gamma 2.2** to preserve the intended brightness and shadow detail in dark areas. We tested HDR extensively on an OLED monitor, and the results looked excellent, especially in dark scenes. Adjust paper white from 80 to 350 nits. This path works independently of RTX HDR.
-- **Supersampling** — Render above the desktop resolution and downsample with a two-pass Lanczos filter. At 150%, a 2560 × 1440 desktop uses a 3840 × 2160 internal frame. The borderless window stays at desktop size for variable refresh displays.
-- **Campaign visuals** — Preserve 4∶3 briefing slides, correct widescreen shell shock and restore the sun and moon when fog is enabled.
-- **Controller prompts** — Choose DualSense or Xbox icons and open View Controls in the mod settings. The font tool centers each icon between the surrounding brackets.
+These changes build on [TGP482's PavlovFix at f156af1](https://github.com/TGP482/CallofDuty-PavlovFix/tree/f156af1bc27e80e1149c724f690d90b5a5172a8a). The original already includes controller support, widescreen fixes, internal resolution scaling and the F10 settings panel.
 
-| Input | Campaign action |
-| --- | --- |
-| Hold L3 / LS | Sprint in United Offensive or run in Call of Duty |
-| D-pad up / down | Quick save / quick load |
-| Square / X | Use takes priority over reload |
-| L1 / R1 or LB / RB | Select and throw a grenade. Hold to delay the throw |
-| L2 / LT on a mounted gun | Acquire a target once per press |
+### HDR and picture quality
 
-Tank missions use adjusted steering and disable aim assist.
+- **Brighter explosions, fire and lights.** The brightest parts of an explosion, a flame or a light can shine above ordinary white while nearby walls and shadows keep their usual brightness. On our OLED monitor, this extra contrast made bright effects stand out more clearly than in SDR, especially at night.
+- **How HDR improves on SDR.** The game renders into a high-precision buffer that preserves brightness values above SDR white. The HDR output uses that extra range and gradually rolls off highlights toward the display's peak. Simply putting a finished SDR image in an HDR signal would lose those brighter values. The effect varies by scene and works independently of RTX HDR.
+- **Measured highlights.** With Paper White at 300 nits and Peak Brightness at 550 nits, three United Offensive test scenes reached **538, 384 and 534 nits** respectively. These are peak values calculated by the game's HDR output shader, before the monitor processes the image.
+- **Shadow detail.** The HDR conversion uses gamma 2.2 for ordinary tones. We tested it extensively on an OLED monitor and found that dark scenes retained clear shadow detail.
+- **Calibration.** Set Paper White from 80 to 350 nits and let the game detect peak brightness or set it manually up to 4,000 nits. The in-game and F10 menus show a preview with bright patterns, reference white and dark steps.
+- **Windows integration.** Choose Off, On or Follow Windows. The helper targets the game's monitor and tries to restore its previous HDR state on exit. The game checks HDR availability again after display changes and can fall back to SDR.
+- **Xbox 360 gamma.** The optional correction now works in HDR and adjusts midtones while preserving reference white and bright highlights.
+
+### Resolution, fullscreen and performance
+
+- **Lanczos 2 downsampling.** A new two-pass filter joins Point and Bilinear. At 150% on a 2560 × 1440 monitor, the game renders at 3840 × 2160 and scales the full frame back to the screen.
+- **Borderless fullscreen.** The window matches the monitor exactly, independently of internal resolution and SMAA. This fixes cropped supersampled frames, the visible taskbar and the thin bottom strip.
+- **Variable refresh.** We verified G-SYNC with HDR in United Offensive at a 120 FPS cap. A 117 FPS option leaves headroom on 120 Hz displays. Enable variable refresh in your driver.
+- **Frame pacing.** The limiter accounts for time already spent on the frame and skips extra waiting when a frame runs long.
+- **Rendering efficiency.** SDR uses a lighter 8-bit scene buffer. The renderer avoids extra MSAA copies where possible, reuses shadow checks and skips unnecessary work when there are no eligible shadow casters.
+- **HDR presentation.** OpenGL shares the frame with Direct3D 11 on the GPU. A single presentation path keeps the game from switching back to SDR during startup or a graphics restart.
+
+### Campaign fixes
+
+- **Sun and moon.** Both campaigns keep the sun and moon visible with fog enabled while preserving fog in the rest of the scene.
+- **Mission briefings.** Each slide keeps its original 4∶3 proportions on widescreen displays, including slides after the first.
+- **Shell shock.** Corrected the widescreen blur area to address white flashes, doubled outlines and crashes while keeping the game's original effect and timing.
+- **Activision intro.** A short delay after graphics initialization gives the first movie time to start without overlapping the renderer restart.
+
+### DualSense and Xbox controls
+
+These are the default bindings. The first button name is for DualSense and the second is for Xbox.
+
+- **Hold L3 / LS** to sprint in United Offensive or run in Call of Duty. Pressing the stick no longer changes the firing mode.
+- **D-pad up / down** saves or loads a quicksave. Loading cancels any pending grenade throw.
+- **Square / X** prioritizes Use over Reload near an interactive object or while operating a mounted weapon. Planting explosives no longer triggers a simultaneous reload.
+- **L1 or R1 / LB or RB** selects and throws the equipped grenade type. Tap to throw or hold and release to control the timing. Switching weapons, firing or opening the menu cancels a pending throw. Triangle / Y still switches weapons.
+- **L2 / LT on a mounted machine gun** makes one smooth aim correction toward a visible target. Hold the trigger to stay in control without snapping between enemies. Release and press again to reacquire.
+- **Tank missions** use separate thresholds for throttle and steering so slight sideways stick movement is less likely to cause weaving. Turret control stays independent. Aim assist and quick grenades are disabled on the three supported tank maps.
+- **Button Icons** switches between DualSense and Xbox prompts independently of the physical layout. Icons align with the surrounding text at six font sizes. The included installer builds both sets from local game fonts.
+- **Controller → View Controls** opens an interactive diagram in the game menu or F10 panel. It highlights pressed buttons and reflects the selected layout, Southpaw mode and campaign.
+
+### Diagnostics
+
+- **Shift + F8** records about ten seconds of performance data with an on-screen countdown and summary. Frame times, rendering costs and available CPU/GPU timings go to `plugins/UO-F8-*.csv`.
+- **F11** records about eight seconds of HDR brightness data outside calibration. The game writes a CSV and a companion material report in `plugins`.
+- **Display logging** records window and rendering resolutions, buffer format, scaling filter, FPS cap and HDR status in `plugins/CODPavlovFix.log`.
 
 ## Building from source
 
