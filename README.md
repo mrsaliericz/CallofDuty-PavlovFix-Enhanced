@@ -57,7 +57,7 @@ Copy the generated `zzz_DualSense.pk3` into `Main` for CoD or `uo` for United Of
 
 ## Known limitations
 
-Selective material highlights are experimental and can darken some lamps. Leave them disabled for normal play. Performance and variable refresh behavior depend on the driver and display. Multiplayer is outside the scope of this edition. Upstream update links and packaging scripts still refer to the original project.
+Performance and variable refresh behavior depend on the driver and display. Multiplayer is outside the scope of this edition. Upstream update links and packaging scripts still refer to the original project.
 
 ## Credits and provenance
 
