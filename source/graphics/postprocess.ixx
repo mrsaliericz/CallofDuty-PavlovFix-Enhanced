@@ -619,152 +619,9 @@ static float Sort(uintptr_t nShader)
     return *reinterpret_cast<const float*>(nShader + engine::nShaderSort);
 }
 
-// Single player. Only single-stage materials verified in the material traces.
-// The hook brackets RB_EndSurface, leaving its geometry, texture coordinates,
-// vertex lighting, alpha test, blending, depth and stencil writes in place.
-enum class Emitter { None, Bulb, Lamp, Red, Fire, Tracer, Distant, Player, Blast, Sun };
-static bool selective=false;
-static GLuint emitterProgram=0;
-static bool emitterBound=false;
-static HGLRC emitterContext=nullptr;
-static SafetyHookMid beforeCut{},beforeEnd{};
-static bool selectiveReady=false;
-static const uintptr_t tessMaterial=ForGame(uintptr_t(0x017F0C70),uintptr_t(0x04699830),uintptr_t(0),uintptr_t(0));
-static bool useSelective()
-{
-    return selective && selectiveReady && HdrCalibration::active
-        && SceneFramebuffer() && !HdrCalibration::preview && !HdrCalibration::panel;
-}
-
-export bool ToggleSelectiveHDR()
-{
-    selective=!selective;
-    LogInfo("Selective HDR {}",selective?"on":"off");
-    return selective;
-}
-
-static Emitter identifyEmitter(const char* name)
-{
-    if(*name=='?' || static_cast<unsigned char>(*name)<32) ++name;
-    switch(*name){
-    case 's':
-        if(!strcmp(name,"skins/lightbulb_on"))return Emitter::Bulb;
-        if(!strcmp(name,"skins/ind_lamp1_on"))return Emitter::Lamp;
-        if(!strcmp(name,"skins/redbulb_on"))return Emitter::Red;
-        break;
-    case 'f':
-        if(!strncmp(name,"fire/flame_lick_",16))return Emitter::Fire;
-        if(!strncmp(name,"fire/muzzleflash_",17))return Emitter::Distant;
-        if(!strncmp(name,"fire/exp_gen_",13)||!strncmp(name,"fire/fire_ball_",15))return Emitter::Blast;
-        break;
-    case 'g':
-        if(!strcmp(name,"gfx/misc/tracer"))return Emitter::Tracer;
-        break;
-    case 'w':
-        if(!strncmp(name,"weapon_v/muzzleflash_",21))return Emitter::Player;
-        break;
-    }
-    return Emitter::None;
-}
-
-// Fractions aim at a white emitter on black, not a clamp on the final
-// additive composite. Invert the scRGB shoulder and limit amplification.
-static float emitterGain(Emitter kind)
-{
-    const float white=float(HdrCalibration::white.load());
-    const int manual=HdrCalibration::peak.load(),autoPeak=HdrCalibration::detected.load();
-    const float peak=float(manual?manual:(autoPeak>=250 && autoPeak<=4000?autoPeak:400));
-    if(peak<=white)return 0.f;
-    float fraction=.85f,limit=.32f,reference=1.f;
-    switch(kind){
-    case Emitter::Bulb: fraction=.75f;reference=.95f;limit=.46f;break;
-    case Emitter::Lamp: fraction=.80f;limit=.42f;break;
-    case Emitter::Red: fraction=.75f;reference=.86f;limit=.38f;break;
-    case Emitter::Fire: limit=.38f;break;
-    case Emitter::Tracer: limit=.32f;break;
-    case Emitter::Distant: fraction=.90f;limit=.28f;break;
-    case Emitter::Player: fraction=.95f;limit=.20f;break;
-    case Emitter::Blast: fraction=.985f;limit=.44f;break;
-    case Emitter::Sun: fraction=.985f;limit=.18f;break;
-    default:return 0.f;
-    }
-    const float room=peak-white;
-    const float remaining=std::clamp(peak*(1.f-fraction)/room,0.015f,1.f);
-    return std::clamp((1.f-room*std::log(remaining)/(2.275f*white))/reference-1.f,0.f,limit);
-}
-
-static const char* emitterFS=R"GLSL(
-#version 120
-uniform sampler2D sourceTex;
-uniform vec4 boost;
-void main(){
-    vec4 texel=texture2D(sourceTex,gl_TexCoord[0].xy);
-    vec4 base=texel*gl_Color;
-    float core=max(texel.r,max(texel.g,texel.b));
-    float mask=smoothstep(boost.y,boost.z,core);
-    base.rgb*=1.0+mask*boost.x;
-    float z=abs(1.0/gl_FragCoord.w);
-    float t=z*gl_Fog.density;
-    float f=1.0;
-    if(boost.w==1.0)f=clamp((gl_Fog.end-z)*gl_Fog.scale,0.0,1.0);
-    if(boost.w==2.0)f=exp(-t);
-    if(boost.w==3.0)f=exp(-t*t);
-    if(boost.w>0.0)base.rgb=mix(boost.y>0.4?gl_Fog.color.rgb:vec3(0.0),base.rgb,f);
-    gl_FragColor=base;
-}
-)GLSL";
-
-static void StartEmitter(SafetyHookContext& ctx)
-{
-    if(!useSelective() || !bUsable || emitterBound || !glUseProgram)return;
-    const auto sh=*reinterpret_cast<const uintptr_t*>(ctx.esp+0x14);
-    if(!sh || sh!=*reinterpret_cast<const uintptr_t*>(tessMaterial))return;
-    const auto name=reinterpret_cast<const char*>(sh);
-    const auto kind=identifyEmitter(name);
-    if(kind==Emitter::None || *reinterpret_cast<const int*>(sh+0x150)!=1)return;
-    const auto stage=*reinterpret_cast<const uintptr_t*>(sh+0x154);
-    if(!stage)return;
-    const bool lamp=kind==Emitter::Bulb||kind==Emitter::Lamp||kind==Emitter::Red;
-    const unsigned state=*reinterpret_cast<const unsigned*>(stage+0x684);
-    if(state!=(lamp?0x00200100u:0x00200022u))return;
-    const float gain=emitterGain(kind);
-    if(gain<=0.f)return;
-    const auto rc=wglGetCurrentContext();
-    if(!rc || rc!=hContext)return;
-    if(rc!=emitterContext){
-        emitterContext=rc;
-        emitterProgram=Link(emitterFS,nullptr);
-        if(emitterProgram)LogInfo("Selective HDR material shader linked");
-        else LogWarn("Selective HDR shader unavailable, preserving original draws");
-    }
-    if(!emitterProgram)return;
-    GLint program=0;
-    glGetIntegerv(nCurrentProgram,&program);
-    if(program)return;
-    const int fog=*reinterpret_cast<const int*>(g.nGlState+engine::nFogMode);
-    const float mode=fog==GL_LINEAR?1.f:fog==GL_EXP?2.f:fog==GL_EXP2?3.f:0.f;
-    glUseProgram(emitterProgram);
-    glUniform1i(Uniform(emitterProgram,"sourceTex"),0);
-    glUniform4f(Uniform(emitterProgram,"boost"),gain,lamp?.55f:.08f,lamp?.86f:.65f,mode);
-    emitterBound=true;
-    static unsigned seen=0;
-    const unsigned bit=1u<<static_cast<unsigned>(kind);
-    if(!(seen&bit)){
-        seen|=bit;
-        LogInfo("Selective HDR applied: {} (core gain {:.3f})",name,1.f+gain);
-    }
-}
-static void FinishEmitter()
-{
-    if(emitterBound){glUseProgram(0);emitterBound=false;}
-}
-
-
 static void Cut_Hook(SafetyHookContext& ctx)
 {
-    FinishEmitter();
     const auto nOld = *reinterpret_cast<uintptr_t*>(ctx.esp + 0x14);
-    RecordUOMaterial(nOld,0);
     if (!bDone && Sort(nOld) <= engine::fLastOpaqueSort && Sort(ctx.ebp) > engine::fLastOpaqueSort)
     {
         bDone = true;
@@ -776,7 +633,6 @@ static void Cut_Hook(SafetyHookContext& ctx)
 static bool combineBatch = false;
 static void Surface_Hook(SafetyHookContext& ctx)
 {
-    if(selectiveReady) RecordUOMaterial(*reinterpret_cast<const uintptr_t*>(tessMaterial),1);
     if (!bAO && !ShadowsEnabled())
         return;
 
@@ -806,9 +662,7 @@ static void Surface_Hook(SafetyHookContext& ctx)
 
 static void End_Hook(SafetyHookContext& ctx)
 {
-    FinishEmitter();
     const auto nLast = *reinterpret_cast<uintptr_t*>(ctx.esp + 0x14);
-    RecordUOMaterial(nLast,3);
     if (!bDone && nLast && Sort(nLast) <= engine::fLastOpaqueSort)
         Apply();
 
@@ -833,7 +687,6 @@ static void End_Hook(SafetyHookContext& ctx)
 static SafetyHookInline sunHook{};
 static void DrawCelestial()
 {
-    RecordUOMaterial(0,2);
     UOTrace::Scope measureSun(UOTrace::sun);
     static HGLRC context{};
     static GLuint program{};
@@ -845,7 +698,7 @@ static void DrawCelestial()
             bUsable = Build();
         }
         if (context && bUsable)
-            program = Link("uniform sampler2D disk; uniform vec2 sunBoost; varying vec2 uv; void main(){vec4 c=gl_Color*texture2D(disk,uv);c.rgb*=1.0+sunBoost.x*smoothstep(0.55,0.97,max(c.r,max(c.g,c.b)));gl_FragColor=c;}",
+            program = Link("uniform sampler2D disk; varying vec2 uv; void main(){vec4 c=gl_Color*texture2D(disk,uv);gl_FragColor=c;}",
                            "varying vec2 uv; void main(){uv=gl_MultiTexCoord0.st;gl_FrontColor=gl_BackColor=gl_Color;gl_Position=ftransform();}");
         if (program) LogInfo("SP sun/moon shader active");
         else LogWarn("SP sun/moon shader unavailable");
@@ -854,8 +707,6 @@ static void DrawCelestial()
     if (program) {
         glGetIntegerv(nCurrentProgram,&previous);
         glUseProgram(program);
-        const float amount=useSelective()?emitterGain(Emitter::Sun):0.f;
-        glUniform2f(Uniform(program,"sunBoost"),amount,0.f);
     }
     sunHook.call<void>();
     if (program) glUseProgram(previous);
@@ -920,28 +771,6 @@ static void InstallHooks()
     if(!IsMultiplayer()) InstallSun();
     CutHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nCut), Cut_Hook);
     EndHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nEnd), End_Hook);
-    if(!IsMultiplayer() && CutHook && EndHook){
-        constexpr uint8_t cutCall[]={0xE8,0x77,0x55,0x02,0x00};
-        constexpr uint8_t endCall[]={0xE8,0xAA,0x51,0x02,0x00};
-        // In the base renderer both verified boundaries also follow RB_EndSurface.
-        const auto callTarget=[](uintptr_t after)->uintptr_t {
-            if(*reinterpret_cast<const uint8_t*>(after-5)!=0xe8)return 0;
-            int32_t delta{};
-            std::memcpy(&delta,reinterpret_cast<const void*>(after-4),4);
-            return after+delta;
-        };
-        const auto target=callTarget(g.nCut);
-        const bool valid=IsUnitedOffensive() ?
-            Matches(g.nCut-5,cutCall,5) && Matches(g.nEnd-5,endCall,5) :
-            target>=0x00401000 && target<0x00550000 && target==callTarget(g.nEnd);
-        if(valid){
-            beforeCut=safetyhook::create_mid(reinterpret_cast<void*>(g.nCut-5),StartEmitter);
-            beforeEnd=safetyhook::create_mid(reinterpret_cast<void*>(g.nEnd-5),StartEmitter);
-            selectiveReady=beforeCut && beforeEnd;
-        }
-        if(selectiveReady) LogInfo("Selective HDR initially off, F6 toggles material boost");
-        else LogWarn("Selective HDR unavailable: surface calls not matched");
-    }
     constexpr uint8_t dispatch[] = {0xFF,0x14,0x8D};
     const auto call = g.nSurface + sizeof(engine::bSurface);
     combineBatch = IsUnitedOffensive() && !IsMultiplayer() && Matches(call,dispatch,sizeof(dispatch));

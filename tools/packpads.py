@@ -5,7 +5,7 @@ import zipfile
 from pathlib import Path
 
 atlases = [
-    ("buttons.raw", "fonts/dsense.tga", [16,17,18,19,24,25,26,27,28,29,30,31,14,15]),
+    ("buttons.raw", "fonts/dsense.tga", [16,17,18,19,24,25,26,27,28,29,30,31,14,15,127]),
     ("xbox.raw", "fonts/xbpad.tga", [20,21,22,23,1,2,3,4,5,6,7,8]),
 ]
 

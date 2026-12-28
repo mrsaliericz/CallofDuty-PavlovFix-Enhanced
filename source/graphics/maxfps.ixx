@@ -124,16 +124,6 @@ static long long cpuTime(bool thread){
     return (static_cast<long long>(k.dwHighDateTime)+u.dwHighDateTime)*4294967296LL+k.dwLowDateTime+static_cast<long long>(u.dwLowDateTime);
 }
 static void beginFrame(){
-    static bool held=false;
-    const bool key=(GetAsyncKeyState(VK_F8)&0x8000)!=0;
-    DWORD pid=0;
-    if(key && !held && (GetAsyncKeyState(VK_SHIFT)&0x8000) && !active && GetWindowThreadProcessId(GetForegroundWindow(),&pid) && pid==GetCurrentProcessId()){
-        setupGPU();
-        LogInfo("Shift+F8: recording performance for 10 seconds");
-        count=0; cpuStart=cpuTime(true); procStart=cpuTime(false);
-        until=GetTickCount64()+10000; saved=false; start=last=nextGPU=clockQ(); active=true;
-    }
-    held=key;
     if(!active) return;
     server=first=lastDraw=hud=present=read=post=sun=0; models=surfaces=reads=direct=0;
     swapTicks=shadowTicks=glossTicks=aiTicks=0; casters=glossPasses=0;

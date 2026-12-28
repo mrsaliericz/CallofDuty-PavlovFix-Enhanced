@@ -33,7 +33,7 @@ static void DrawPadGuide(){
     const char* run=mp?"Alt. fire":IsUnitedOffensive()?"Sprint":"Run";
     const char* left=swap?"Melee":run;
     const char* right=swap?run:"Melee";
-    const char* tags[]={xbox?"LT":"L2",xbox?"LB":"L1",xbox?"LS":"L3","Left","Up","Down","L / R",xbox?"View":"Create",
+    const char* tags[]={xbox?"LT":"L2",xbox?"LB":"L1",xbox?"LS":"L3","Left","Up","Down","L / R",xbox?"View":"Share",
                         xbox?"RT":"R2",xbox?"RB":"R1",xbox?"RS":"R3","Right",xbox?"Y":"Triangle",xbox?"X":"Square",xbox?"A":"Cross",xbox?"B":"Circle",xbox?"Menu":"Options"};
     const char* actions[]={swap?"Fire":"Aim / assist",mp?"Prev. weapon":"Grenade",left,south?"Look":"Move",mp?"-":"Quicksave",mp?"-":"Quickload","Lean",mp?"Scores":"Objectives",
                            swap?"Aim / assist":"Fire",mp?"Next weapon":"Grenade",right,south?"Move":"Look","Switch weapon","Use / reload","Jump / stand","Crouch / prone","Pause"};

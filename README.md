@@ -11,9 +11,12 @@ This edition focuses on the **Call of Duty and United Offensive single-player ca
 1. Close the game. Back up any existing mod files, especially `winmm.dll` and the `plugins` folder. If another mod uses that DLL, check compatibility before replacing it.
 2. Extract the release ZIP beside `CoDSP.exe`. Use the same folder for United Offensive. Existing settings are preserved.
 3. For controller icons, run `InstallIcons.exe` once after extraction. It reads your own `main/pak5.pk3` and creates `zzz_DualSense.pk3` in `main` and, if installed, `uo`. Both icon sets are included. Run it again if you install the expansion later.
-4. Launch a campaign and press **F10**. For HDR, use an HDR display, turn off SMAA and set internal resolution to 150%. Enabling HDR can also switch Windows HDR. The graphics driver must support WGL_NV_DX_interop.
+4. For briefing subtitles in the original Call of Duty, run `InstallBriefings.exe` and enable subtitles in the game. It reads your installed voice and language files and creates `main/zzz_PavlovBriefings.pk3`. It requires a single game localization with matching subtitle keys. The Stalingrad sequence uses four timed captions only when the recording and script match the tested version. Other recordings retain their original timing. United Offensive already includes briefing subtitles.
+5. Launch a campaign and press **F10**. For HDR, use an HDR display, turn off SMAA and set internal resolution to 150%. Enabling HDR can also switch Windows HDR. The graphics driver must support WGL_NV_DX_interop.
 
-To uninstall, remove the files listed in the ZIP and the generated icon archives, then restore your backup. Keep the original game archives.
+**Updating from 1.0.0?** Extract the new ZIP over the previous version and rerun `InstallIcons.exe` for the Share icon. Run `InstallBriefings.exe` for the new subtitles. After changing game languages, remove `main/zzz_PavlovBriefings.pk3` and regenerate it.
+
+To uninstall, remove the files listed in the ZIP, the generated icon archives and `main/zzz_PavlovBriefings.pk3`, then restore your backup. Keep the original game archives.
 
 ## What's new compared with the original PavlovFix
 
@@ -40,6 +43,7 @@ These changes build on [TGP482's PavlovFix at f156af1](https://github.com/TGP482
 
 ### Campaign fixes
 
+- **Briefing subtitles.** Connects up to 62 existing subtitle entries to the narration across six original Call of Duty briefings, including Stalingrad.
 - **Sun and moon.** Both campaigns keep the sun and moon visible with fog enabled while preserving fog in the rest of the scene.
 - **Mission briefings.** Each slide keeps its original 4∶3 proportions on widescreen displays, including slides after the first.
 - **Shell shock.** Corrected the widescreen blur area to address white flashes, doubled outlines and crashes while keeping the game's original effect and timing.
@@ -55,14 +59,12 @@ These are the default bindings. The first button name is for DualSense and the s
 - **L1 or R1 / LB or RB** selects and throws the equipped grenade type. Tap to throw or hold and release to control the timing. Switching weapons, firing or opening the menu cancels a pending throw. Triangle / Y still switches weapons.
 - **L2 / LT on a mounted machine gun** makes one smooth aim correction toward a visible target. Hold the trigger to stay in control without snapping between enemies. Release and press again to reacquire.
 - **Tank missions** use separate thresholds for throttle and steering so slight sideways stick movement is less likely to cause weaving. Turret control stays independent. Aim assist and quick grenades are disabled on the three supported tank maps.
-- **Button Icons** switches between DualSense and Xbox prompts independently of the physical layout. Icons align with the surrounding text at six font sizes. The included installer builds both sets from local game fonts.
+- **Button Icons** switches between DualSense and Xbox prompts independently of the physical layout. The mission objectives prompt now shows the DualSense Share icon. Icons align with the surrounding text at six font sizes. The included installer builds both sets from local game fonts.
 - **Controller → View Controls** opens an interactive diagram in the game menu or F10 panel. It highlights pressed buttons and reflects the selected layout, Southpaw mode and campaign.
 
-### Diagnostics
+### Keyboard shortcuts
 
-- **Shift + F8** records about ten seconds of performance data with an on-screen countdown and summary. Frame times, rendering costs and available CPU/GPU timings go to `plugins/UO-F8-*.csv`.
-- **F11** records about eight seconds of HDR brightness data outside calibration. The game writes a CSV and a companion material report in `plugins`.
-- **Display logging** records window and rendering resolutions, buffer format, scaling filter, FPS cap and HDR status in `plugins/CODPavlovFix.log`.
+- **F10** opens settings and **F9** remains available for quick load. The mod no longer handles F6, F7, Shift + F8 or F11 for debugging. Standard HDR remains available with the experimental material boost removed.
 
 ## Building from source
 
@@ -74,7 +76,7 @@ cl /nologo /std:c++20 /EHsc /O2 /MT tools\WindowsHDR.cpp opengl32.lib user32.lib
 ```
 
 3. Put `WindowsHDR.exe` next to `CODPavlovFix.asi` in the game's `plugins` directory. Create an empty `plugins/UO-HDR.enabled` file for either campaign. Start with SMAA off and internal resolution at 150%. The HDR path requires a compatible display and WGL_NV_DX_interop. Changing HDR can also switch the Windows display mode.
-4. To rebuild the optional icon installer, compile `tools/InstallIcons.cs` with the .NET Framework C# compiler and reference `System.IO.Compression.dll` and `System.IO.Compression.FileSystem.dll`. The installer reads `PavlovIcons/dsense.tga` and `PavlovIcons/xbpad.tga` from the ZIP. These textures can also be extracted from the archive generated below.
+4. To rebuild the installers, compile `tools/InstallIcons.cs` and `tools/InstallBriefings.cs` separately with the .NET Framework C# compiler and reference `System.IO.Compression.dll` and `System.IO.Compression.FileSystem.dll`. The icon installer reads `PavlovIcons/dsense.tga` and `PavlovIcons/xbpad.tga` from the ZIP. These textures can also be extracted from the archive generated below.
 5. To generate the optional prompts, run the following in PowerShell from the repository root with Python 3 installed. Replace the example path with your local archive. Use an empty output folder for each run.
 
 ```powershell

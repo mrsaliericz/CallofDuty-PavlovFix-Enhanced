@@ -105,7 +105,7 @@ static void KeyNames_Hook(SafetyHookContext& ctx)
     {
         static constexpr const char* dual[] = {
             "\x10","\x11","\x12","\x13","\x18","\x19","\x1a","\x1b",
-            "CREATE","OPTIONS","\x1c","\x1d","\x1e","\x1f","\x0e","\x0f"
+            "\x7f","OPTIONS","\x1c","\x1d","\x1e","\x1f","\x0e","\x0f"
         };
         static constexpr const char* xbox[BTN_COUNT] = {
             "\x14","\x15","\x16","\x17","\x01","\x02","\x03","\x04",

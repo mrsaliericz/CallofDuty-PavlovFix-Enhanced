@@ -172,11 +172,6 @@ static bool Load()
 
 static UOHdr::Output* scOutput = nullptr;
 
-export void RecordUOMaterial(uintptr_t shader,int type)
-{
-    if(scOutput && scOutput->trace)
-        scOutput->trace->note(shader,type);
-}
 #include "lanczos.hxx"
 static std::atomic<bool> hdrXboxGamma=false;
 static bool hdrCapable=false,fp16Frame=false;
@@ -533,15 +528,11 @@ static void Present()
             scOutput->peakNits=HdrCalibration::peak.load();
             scOutput->preview=HdrCalibration::preview.load() || HdrCalibration::panel.load();
             const bool first = !scOutput->attached;
-            const bool tracing=scOutput->trace!=nullptr;
+
             if (!scOutput->render(displayFrame) || !scOutput->show())
             {
                 LogWarn("HDR presentation failed, using SDR. Line {} hr={}",scOutput->line,static_cast<long>(scOutput->error));
                 DropOutput();
-            }
-            else if(tracing!=(scOutput->trace!=nullptr)){
-                if(scOutput->trace) LogInfo("HDR material capture started");
-                else LogInfo("HDR material capture finished: {} samples",scOutput->frames);
             }
             else if(first){
                 HdrCalibration::active=true;

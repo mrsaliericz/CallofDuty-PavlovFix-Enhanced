@@ -126,54 +126,7 @@ static void EndFrame_Hook(SafetyHookContext&)
     PavlovFix::onOverlayEvent().executeAll();
     using namespace UOTrace;
     if(active) hud=clockQ();
-    const auto now=GetTickCount64();
-    if(!IsMultiplayer()){
-        static bool f6Held=false,boosted=false;
-        static ULONGLONG boostUntil=0;
-        const bool f6=(GetAsyncKeyState(VK_F6)&0x8000)!=0;
-        DWORD foreground=0;
-        if(f6 && !f6Held && GetWindowThreadProcessId(GetForegroundWindow(),&foreground) && foreground==GetCurrentProcessId()){
-            boosted=ToggleSelectiveHDR();
-            boostUntil=now+1900;
-        }
-        f6Held=f6;
-        if(now<boostUntil){
-            const char* text=!boosted?"F6   Selective HDR   OFF":HdrCalibration::active?"F6   Selective HDR   ON":"F6   Selective HDR   ON (requires HDR)";
-            const float x=320.f-HudTextWidth(text,15.f)*.5f;
-            DrawHudText(text,x+1,60,15,aBlack);
-            DrawHudText(text,x,59,15,aWhite);
-        }
-    }
-    if(weaponGlossEnabled && !IsMultiplayer()){
-        static bool held=false;
-        static int value=1;
-        static ULONGLONG hide=0;
-        const bool down=(GetAsyncKeyState(VK_F7)&0x8000)!=0;
-        DWORD pid=0;
-        if(down && !held && GetWindowThreadProcessId(GetForegroundWindow(),&pid) && pid==GetCurrentProcessId()){
-            value=NextGlossLevel();
-            hide=now+1800;
-        }
-        held=down;
-        if(now<hide){
-            const char* label=value==2?"F7   Weapon gloss   STRONG":value?"F7   Weapon gloss   SOFT":"F7   Weapon gloss   OFF";
-            const float x=320.f-HudTextWidth(label,15.f)*0.5f;
-            DrawHudText(label,x+1,41,15,aBlack);
-            DrawHudText(label,x,40,15,aWhite);
-        }
-    }
-    if(active || now<until){
-        char text[100];
-        constexpr float gold[]={1.f,.82f,.25f,1.f}, green[]={.46f,1.f,.62f,1.f};
-        if(active) {
-            const auto left=until>now ? until-now : 0;
-            std::snprintf(text,sizeof(text),"Shift+F8   REC   %llu s   |   %.0f FPS",(left+999)/1000,fFps);
-        } else std::snprintf(text,sizeof(text),"Shift+F8   %.1f FPS   |   %s",result,saved?"CSV saved":"CSV failed");
-        constexpr float size=16.f;
-        const float x=320.f-HudTextWidth(text,size)*0.5f;
-        DrawHudText(text,x+1,19,size,aBlack);
-        DrawHudText(text,x,18,size,active || !saved ? gold : green);
-    }
+
 }
 
 static void HookEndFrame()
