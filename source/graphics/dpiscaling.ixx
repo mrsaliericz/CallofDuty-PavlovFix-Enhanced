@@ -62,7 +62,7 @@ using fnCbufExecuteText = void(__cdecl*)(int32_t, const char*);
 
 static void ComInitEnd_Hook(SafetyHookContext&)
 {
-    reinterpret_cast<fnCbufExecuteText>(g.nCbufExecuteText)(nExecInsert, (MaxDefaults() + szRestart).c_str());
+    reinterpret_cast<fnCbufExecuteText>(g.nCbufExecuteText)(nExecInsert, (MaxDefaults() + szRestart + (IsMultiplayer() ? "" : ";wait;wait;wait")).c_str());
 }
 
 static void HookComInit()

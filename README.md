@@ -1,162 +1,53 @@
-# Call of Duty Pavlov Fix
-<img width="2924" height="886" alt="image" src="https://github.com/user-attachments/assets/a253764f-2b2e-4c71-abbd-e17f390842bd" />
+# PavlovFix – HDR & Controller Edition
 
-## Installation
-The latest version of [Call of Duty: Pavlov Fix](https://github.com/TGP482/CallofDuty-PavlovFix/releases) can be found in the Releases page.
+An unofficial development fork of [Call of Duty Pavlov Fix by TGP482](https://github.com/TGP482/CallofDuty-PavlovFix). TGP482 created the mod and its foundation, including controller support, widescreen fixes and the in-game settings menu. For the original releases and support, visit [the upstream project](https://github.com/TGP482/CallofDuty-PavlovFix/releases).
 
-### Game Setup
-- After downloading Call of Duty: Pavlov Fix, extract the contents to your Call of Duty directory and overwrite all existing files when prompted.
-- You can adjust the mod settings inside the in-game options menu whilst the game is running, or through the Settings overlay, which is opened with <kbd>F10</kbd> by default. They can also be adjusted inside `CODPavlovFix.ini` located in the `plugins` folder.
-- Both the base game and the United Offensive expansion are supported in single player and multiplayer, as well as the United Fronts mod, with the same settings applying to each.
-  <img width="3840" height="2160" alt="202610~1" src="https://github.com/user-attachments/assets/f76143df-77e0-4496-bd0b-c6f88b543401" />
+This source preview focuses on the **Call of Duty and United Offensive single-player campaigns** on Windows. The changes here were developed by mrsaliericz with AI assistance. Please report issues specific to this edition here.
 
+## What changes in the campaigns
 
-> [!NOTE]
-> Linux / Steam Deck will need the following command to launch the game:
+- **HDR** — The game renders in OpenGL. The mod passes the frame to Direct3D 11 and presents it in floating-point scRGB through DirectComposition. Adjust paper white from 80 to 350 nits. This path works independently of RTX HDR.
+- **Supersampling** — Render above the desktop resolution and downsample with a two-pass Lanczos filter. At 150%, a 2560 × 1440 desktop uses a 3840 × 2160 internal frame. The borderless window stays at desktop size for variable refresh displays.
+- **Campaign visuals** — Preserve 4∶3 briefing slides, correct widescreen shell shock and restore the sun and moon when fog is enabled.
+- **Controller prompts** — Choose DualSense or Xbox icons and open View Controls in the mod settings. The font tool centers each icon between the surrounding brackets.
+
+| Input | Campaign action |
+| --- | --- |
+| Hold L3 / LS | Sprint in United Offensive or run in Call of Duty |
+| D-pad up / down | Quick save / quick load |
+| Square / X | Use takes priority over reload |
+| L1 / R1 or LB / RB | Select and throw a grenade. Hold to delay the throw |
+| L2 / LT on a mounted gun | Acquire a target once per press |
+
+Tank missions use adjusted steering and disable aim assist.
+
+## Building a local test copy
+
+1. Clone with submodules or run `git submodule update --init --recursive`. Follow the [upstream build notes](README.upstream.md). Use the x86 build and set `CODDIR` to a test installation with a trailing slash before running `build.bat`. The build can copy files into that installation.
+2. Build the Windows HDR helper from the repository root in an x86 Visual Studio developer prompt.
+
+```bat
+cl /nologo /std:c++20 /EHsc /O2 /MT tools\WindowsHDR.cpp opengl32.lib user32.lib gdi32.lib /Fe:WindowsHDR.exe
 ```
-WINEDLLOVERRIDES="winmm,dsound=n,b" %command%
+
+3. Put `WindowsHDR.exe` next to `CODPavlovFix.asi` in the game's `plugins` directory. Create an empty `plugins/UO-HDR.enabled` file for either campaign. Start with SMAA off and internal resolution at 150%. The HDR path requires a compatible display and WGL_NV_DX_interop. Changing HDR can also switch the Windows display mode.
+4. To generate the optional prompts, run the following in PowerShell from the repository root with Python 3 installed. Replace the example path with your local archive. Use an empty output folder for each run.
+
+```powershell
+New-Item -ItemType Directory local-icons
+Set-Location local-icons
+& ../tools/icons.ps1
+& ../tools/xbpad.ps1
+python ../tools/packpads.py "C:\Games\Call of Duty\Main\pak5.pk3"
 ```
 
-## Features
+Copy the generated `zzz_DualSense.pk3` into `Main` for CoD or `uo` for United Offensive. It contains both icon sets. Keep this archive local because it incorporates game font data.
 
-### Display
-- **Resolution List** - Fills the video options resolution list with every mode the monitor supports, instead of the fixed list the game shipped with.
-- **Internal Resolution** - Added the option to change the internal resolution to a custom value, to allow for supersampling and downscaling.
-- **Scaling Filter** - Sets the internal resolution scaling filter.
-- **FPS Limiter** - Caps the game's frame rate, either at your monitor's refresh rate automatically or at a value you pick.
-- **FPS Counter** - Shows a frame rate counter in the top left corner.
-- **HUD Scale** - Switch between the PC HUD and the console one, which has a larger compass, stance icon and hint text, further in from the screen edges.
-<div align="center">
-  <table>
-    <tr>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/ce3952ef-4f62-4008-9a29-86c5085c5032"></td>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/c5bec753-8c54-4002-9c52-1f47fcfdd7d2"></td>
-    </tr>
-    <tr>
-      <td align="center">Before</td>
-      <td align="center">After</td>
-    </tr>
-  </table>
-</div>
+## Preview limitations
 
-- **Hit Indicator** - Shows the red marker pointing at whoever hit you.
+Selective material highlights are experimental and can darken some lamps. Leave them disabled for normal play. Performance and variable refresh behavior depend on the driver and display. Multiplayer is outside the scope of this preview. Upstream update links and packaging scripts still refer to the original project.
 
-### Graphics
-- **MSAA** - Added 2x to 8x multisample anti aliasing.
-- **Subpixel Morphological Antialiasing (SMAA)** - Enables SMAA to smooth jagged edges across the whole frame with a softer image. SMAA also smooths alpha-tested edges such as fences and foliage, and can be combined with MSAA.
-- **Anisotropic Filtering** - Forces the selected anisotropic filtering level on all textures.
-- **Xbox 360 Gamma** - Uses the darker gamma curve of the Xbox 360 version.
-<div align="center">
-  <table>
-    <tr>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/ccb0aa26-de28-468d-8e69-3e881c3ba54d"></td>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/cf91bcc1-2c56-4496-a0e5-80737ca88bee"></td>
-    </tr>
-    <tr>
-      <td align="center">Off</td>
-      <td align="center">On</td>
-    </tr>
-  </table>
-</div>
+## Credits and provenance
 
-- **Ambient Occlusion** - Added screen space ambient occlusion support, soft contact shadows where surfaces meet.
-<div align="center">
-  <table>
-    <tr>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/e0ebc6c7-d9d3-4421-a58f-343e86b0b0ac"></td>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/116d72a2-3cc4-4fdc-b5aa-ddfa550b1a7f"></td>
-    </tr>
-    <tr>
-      <td align="center">Off</td>
-      <td align="center">On</td>
-    </tr>
-  </table>
-</div>
-
-- **Shadows** - Added soft sun shadows cast by characters, vehicles and props onto the world, similar to Call of Duty 2.
-<div align="center">
-  <table>
-    <tr>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/c73813ec-bc59-47d6-bb9d-14d17a3399fa"></td>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/3187ac39-29c2-484d-91af-0a4bfb640196"></td>
-    </tr>
-    <tr>
-      <td align="center">Off</td>
-      <td align="center">On</td>
-    </tr>
-  </table>
-</div>
-
-- **Draw Distance** - Keeps characters, trees, foliage and props drawn at full detail from further away, by up to 8x.
-- **Pickup Glow** - Shows the pulsing glow on health kits, grenade crates and other pickups.
-- **Objective Glow** - Shows the pulsing gold glow on objectives such as explosives, documents and radios.
-
-### Field of View
-- **Field of View** - Adjusts the base gameplay field of view.
-- **Viewmodel Field of View** - Adjusts the first-person viewmodel field of view without affecting the gameplay one.
-<div align="center">
-  <table>
-    <tr>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/3520e25e-5c92-47a9-bf39-68ed74303837"></td>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/19e00a93-90b2-489e-af1d-83575c84e57c"></td>
-    </tr>
-    <tr>
-      <td align="center">80°</td>
-      <td align="center">120°</td>
-    </tr>
-  </table>
-</div>
-
-### Audio
-- **EAX** - Restores the Creative Labs EAX sound providers in the sound options through DSOAL.
-
-### Input
-- **Raw Mouse Input** - Aiming reads the mouse directly.
-- **Mouse 4 and Mouse 5** - The side mouse buttons can be bound in the controls menu.
-- **Menu Option Cycling** - Menu options now cycle both ways with the left and right arrow keys or the D-pad, instead of forward only with a click.
-
-### Controller
-- **Controller Support** - Added full SDL3 controller support.
-- **Stick Layout** - Default or southpaw.
-- **Button Layout** - Default, or the triggers and stick clicks swapped with each other.
-- **Look Sensitivity** - Gamepad look speed from 0.1 to 20.0, separate from the mouse sensitivity.
-- **Invert Axis** - Inverts gamepad look on either axis independently.
-- **Vibration Strength** - Rumble strength when firing, melee or taking damage, from 0% to 200%.
-- **Aim Assist** - Console aim assist. Aim slowdown over a target and a snap when aiming down the sights, similar to Call of Duty 2.
-
-### General
-- **Skip Intro** - Skips the startup logo videos.
-- **Pause On Focus Loss** - Pauses the game and its sound while the window is in the background or minimized.
-- **Achievements** - Implemented achievements from the Xbox 360 version.
-- **Mission Select** - Replay any mission you have reached from the main menu, on any difficulty.
-- **Alt+F4** - Added the ability to close the game via Alt+F4.
-- **Large Address Aware** - Patches the executable to increase the memory limit from 2 GB to 4 GB (may improve stability).
-
-### Fixes
-- Fixed the stretched HUD above 4:3. HUD elements keep their shape and stay on the screen edge they belong to.
-<div align="center">
-  <table>
-    <tr>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/0527827c-edc4-43e9-be4d-ded738cf4c21"></td>
-      <td width="50%"><img style="width:100%" src="https://github.com/user-attachments/assets/f667f15d-3c60-4b70-8023-9306db8908c8"></td>
-    </tr>
-    <tr>
-      <td align="center">Before</td>
-      <td align="center">After</td>
-    </tr>
-  </table>
-</div>
-
-- Fixed the stretched menus and loading screens above 4:3, they now scale at 4:3.
-- Fixed an issue where the weapon crosshair didn't scale properly with resolution.
-- Fixed an issue where the screen was zoomed in at high DPI scaling.
-- Fixed an issue where the game rendered at half brightness.
-- Fixed an issue where HDR was disabled when launching the game.
-- Fixed an issue where intro videos were skipped on fast PCs.
-- Fixed an issue where United Offensive's videos ignored the volume slider.
-- Fixed an issue where Alt+Tab didn't work in fullscreen.
-- Fixed an issue where closing the game through Steam left it running in the background.
-- Fixed an issue where taking a screenshot at high resolutions failed with a Hunk_AllocateTempMemory error.
-
-### Credits
-- [ThirteenAG](https://github.com/ThirteenAG) - [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader)
+- [TGP482 and upstream contributors](https://github.com/TGP482/CallofDuty-PavlovFix/tree/f156af1bc27e80e1149c724f690d90b5a5172a8a) — original mod, preserved history and [MIT license](LICENSE). See also [third-party notices](THIRD_PARTY.md).
+- [Clippy95's CoDUO-YAP](https://github.com/Clippy95/CoDUO-YAP) — technical reference for the fog and widescreen blur fixes. That project has its own GPL-3.0 license.

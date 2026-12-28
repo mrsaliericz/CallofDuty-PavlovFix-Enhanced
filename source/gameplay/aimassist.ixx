@@ -4,6 +4,7 @@ module;
 #include <array>
 #include <cfloat>
 #include <cstring>
+#include <string_view>
 #include <optional>
 #include <vector>
 
@@ -350,6 +351,25 @@ static Player ReadPlayer(uintptr_t nCgame)
     return player;
 }
 
+static bool IsTankMission(std::string_view map)
+{
+    const auto sep=map.find_last_of("/\\");
+    if(sep!=std::string_view::npos) map.remove_prefix(sep+1);
+    if(map.size()>=4 && !_strnicmp(map.data()+map.size()-4,".bsp",4))map.remove_suffix(4);
+    for(const char* name:{"tankdrivecountry","tankdrivetown","kursk"})
+        if(map.size()==std::strlen(name) && !_strnicmp(map.data(),name,map.size()))return true;
+    return false;
+}
+static bool tankMap = false;
+export bool DrivingTank() {return tankMap && !IsMultiplayer();}
+export bool FixedGun()
+{
+    auto base = CgameBase();
+    if (!base || IsMultiplayer()) return false;
+    const auto flags = *reinterpret_cast<const uint32_t*>(base + g.nPlayerState + g.nPsFlags);
+    return (flags & g.nTurretFlags) && !(flags & g.nVehicleFlag) && !tankMap;
+}
+
 static bool HasAmmo(const Player& player)
 {
     if (!player.pWeapon)
@@ -360,6 +380,17 @@ static bool HasAmmo(const Player& player)
     const auto pAmmo = reinterpret_cast<const int32_t*>(player.nState + g.nPsAmmo);
     const auto pClips = reinterpret_cast<const int32_t*>(player.nState + g.nPsClip);
     return pAmmo[nAmmo] + pClips[nClip] != 0;
+}
+
+export bool FragEquipped()
+{
+    auto base = CgameBase();
+    if (!base) return false;
+    auto p = ReadPlayer(base);
+    if (p.bMounted || !p.pWeapon || !HasAmmo(p)) return false;
+    auto name = *reinterpret_cast<const char* const*>(p.pWeapon + cgame::nWeaponName);
+    return name && (!_stricmp(name,"fraggrenade") || !_stricmp(name,"MK1britishfrag")
+        || !_stricmp(name,"RGD-33russianfrag") || !_stricmp(name,"Stielhandgranate"));
 }
 
 static float SnapRange(const Player& player)
@@ -443,12 +474,26 @@ static Enemy ReadEnemy(uintptr_t nGame, const uint8_t* pSentient, int32_t nEnemy
 // The 360 builds its target list on the server too.
 static void ServerFrameEnd_Hook(SafetyHookContext&)
 {
+    UOTrace::Scope timer(UOTrace::aiTicks);
+    if(UOTrace::active) UOTrace::server=UOTrace::clockQ();
     aEnemies = {};
 
     const auto nGame = reinterpret_cast<uintptr_t>(GetModuleHandleW(GameDll()));
-    if (!bAimAssist || !nGame)
+    if (!nGame)
         return;
 
+    auto& current = *reinterpret_cast<uintptr_t*>(g.nCurrentVm);
+    const auto saved = current;
+    const auto gameVm = *reinterpret_cast<uintptr_t*>(g.nGameVm);
+    if (!gameVm) return;
+    current = gameVm;
+    const auto map = GameCvarText("mapname");
+    current = saved;
+    const bool driving = IsTankMission(map);
+    if (driving != tankMap)
+        LogInfo("Controller aim assist: {} on {}",driving?"blocked for tank":"normal rules",map);
+    tankMap = driving;
+    if (tankMap || !bAimAssist) return;
     const auto nEnemyTeam = EnemyTeam(nGame + g.nEntities);
     const auto pPool = *reinterpret_cast<uint8_t**>(nGame + g.nSentientPool);
     if (!nEnemyTeam || !pPool)
@@ -742,6 +787,22 @@ static void ApplySnap(const View& view, const Player& player, bool bSnapPressed,
         Snap.pEntity = nullptr;
 }
 
+// A fixed gun never reaches full ADS. Sample one target and one angular
+// correction on the rising edge, independent of recoil and view interpolation.
+struct GunNudge {
+    float pitch=0,yaw=0,elapsed=0;
+    bool held=false;
+    void step(float dt){
+        if(elapsed>=0.18f)return;
+        auto ease=[](float t){return t*t*(3.f-2.f*t);};
+        float before=elapsed;
+        elapsed=(std::min)(0.18f,elapsed+(std::min)(dt,0.025f));
+        float part=ease(elapsed/0.18f)-ease(before/0.18f);
+        Result.fPitchSnap=pitch*part;
+        Result.fYawSnap=yaw*part;
+    }
+};
+static GunNudge gun;
 static void Reset()
 {
     Result = {};
@@ -754,10 +815,19 @@ static void Update(float fDelta, bool bSnapPressed)
     Result.fYawAdjust = Result.fPitchSnap = Result.fYawSnap = 0.0f;
 
     const auto nBase = CgameBase();
-    if (!bAimAssist || IsMultiplayer() || !nBase || fDelta <= 0.0f)
+    if(!bSnapPressed)gun={};
+    if (tankMap || !bAimAssist || IsMultiplayer() || !nBase || fDelta <= 0.0f)
         return Reset();
 
     const auto player = ReadPlayer(nBase);
+    if(!bSnapPressed || !FixedGun())gun={};
+    if (FixedGun() && !bSnapPressed)
+        return Reset();
+    if(FixedGun() && gun.held){
+        Result={};
+        gun.step(fDelta);
+        return;
+    }
     if (!player.pWeapon && !player.bMounted)
         return Reset();
 
@@ -766,13 +836,25 @@ static void Update(float fDelta, bool bSnapPressed)
     UpdateTargets(view, fDelta);
     const auto* pBest = Targets.empty() ? nullptr : &Targets.front();
 
+    if(FixedGun()){
+        Result={}; Snap={}; gun.held=true;
+        StartSnap(view,player);
+        if(Snap.pEntity){
+            gun.pitch=std::clamp(AngleDifference(Snap.fPitch,Snap.fWantPitch),-4.f,4.f);
+            gun.yaw=std::clamp(AngleDifference(Snap.fYaw,Snap.fWantYaw),-6.f,6.f);
+        }
+        Snap={};
+        gun.step(fDelta);
+        return;
+    }
     ApplySnap(view, player, bSnapPressed, fDelta);
     ApplySlowdown(pBest, player, fDelta);
-    ApplyDrift(pBest, view, player);
+    if (!FixedGun()) ApplyDrift(pBest, view, player);
 }
 
 export const AimAssist& AimAssistFrame(float fDelta, bool bSnapPressed)
 {
+    UOTrace::Scope timer(UOTrace::aiTicks);
     Update(fDelta, bSnapPressed);
     return Result;
 }

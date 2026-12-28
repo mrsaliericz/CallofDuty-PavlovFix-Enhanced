@@ -167,11 +167,18 @@ static void Apply(HDC hDC)
 
 static BOOL WINAPI WglSwapBuffers_Hook(HDC hDC)
 {
-    if (bEnabled)
+    if (bEnabled && !(HdrCalibration::active && HdrCalibration::mode && WindowFromDC(hDC)==GetForegroundWindow()))
         Apply(hDC);
 
     // After the gamma pass, so it leaves the F10 panel alone.
     PavlovFix::onPresentEvent().executeAll();
+    if(HdrCalibration::active && HdrCalibration::mode
+        && WindowFromDC(hDC)==GetForegroundWindow()){
+        static bool logged=false;
+        if(!logged){LogInfo("scRGB only: skipping foreground OpenGL swap");logged=true;}
+        glFlush();
+        return TRUE;
+    }
     return WglSwapBuffersHook.stdcall<BOOL>(hDC);
 }
 

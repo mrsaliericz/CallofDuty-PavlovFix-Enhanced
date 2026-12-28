@@ -6,6 +6,24 @@ module;
 
 export module common;
 
+export namespace UOTrace {
+    inline bool active = false;
+    inline unsigned long long until = 0;
+    inline double result = 0;
+    inline bool saved = false;
+    inline long long origin=0, server=0, first=0, lastDraw=0, hud=0, present=0, read=0, post=0, sun=0;
+    inline unsigned models=0, surfaces=0, reads=0, direct=0;
+    inline long long swapTicks=0, shadowTicks=0, glossTicks=0, aiTicks=0;
+    inline unsigned casters=0, glossPasses=0;
+    inline long long clockQ(){ LARGE_INTEGER t; QueryPerformanceCounter(&t); return t.QuadPart; }
+    struct Scope {
+        long long& sum;
+        long long begin;
+        Scope(long long& counter):sum(counter),begin(active ? clockQ() : 0){}
+        ~Scope(){ if(begin) sum+=clockQ()-begin; }
+    };
+}
+
 export class PavlovFix
 {
 public:

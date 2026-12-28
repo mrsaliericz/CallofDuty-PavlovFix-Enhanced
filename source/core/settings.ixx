@@ -3,6 +3,7 @@ module;
 #include <common.hxx>
 #include <FileWatch.hpp>
 #include <variant>
+#include <atomic>
 #include <fstream>
 
 export module settings;
@@ -35,14 +36,23 @@ export enum Pref
     PREF_FIELDOFVIEW,
     PREF_VIEWMODELFIELDOFVIEW,
     PREF_STICKLAYOUT,
-    PREF_BUTTONLAYOUT,
+    PREF_BUTTONLAYOUT, PREF_PADICONS,
     PREF_LOOKSENSITIVITY,
     PREF_INVERTXAXIS,
     PREF_INVERTYAXIS,
     PREF_VIBRATION,
     PREF_AIMASSIST,
 
+    PREF_HDRMODE, PREF_HDRWHITE, PREF_HDRPEAK,
     COUNT,
+};
+
+export struct HdrCalibration
+{
+    static inline std::atomic<int> mode{2}, white{160}, peak{0};
+    static inline std::atomic<bool> preview{false}, panel{false}, active{false};
+    static inline std::atomic<int> detected{0}, status{0};
+    static inline void (*draw)(int,int)=nullptr;
 };
 
 export class CSettings
@@ -65,6 +75,9 @@ public:
     static inline void ReadIniSettings()
     {
         CIniReader ini("");
+        mPrefs[PREF_HDRMODE] = std::clamp(ini.ReadInteger("Display","HDRMode",2),0,2);
+        mPrefs[PREF_HDRWHITE] = std::clamp(ini.ReadInteger("Display","HDRWhite",160),80,350);
+        mPrefs[PREF_HDRPEAK] = std::clamp(ini.ReadInteger("Display","HDRPeak",0),0,4000);
         mPrefs[PREF_SKIPINTRO] = std::clamp(ini.ReadInteger("General", "SkipIntro", 1), 0, 1);
         mPrefs[PREF_PAUSEONFOCUSLOSS] = std::clamp(ini.ReadInteger("General", "PauseOnFocusLoss", 1), 0, 1);
         mPrefs[PREF_LARGEADDRESSAWARE] = std::clamp(ini.ReadInteger("General", "LargeAddressAware", 1), 0, 1);
@@ -83,13 +96,14 @@ public:
         mPrefs[PREF_FPSCOUNTER] = std::clamp(ini.ReadInteger("Display", "FPSCounter", 0), 0, 1);
         mPrefs[PREF_INTERNALRESOLUTIONX] = std::clamp(ini.ReadInteger("Display", "InternalResolutionX", 0), 0, 8192);
         mPrefs[PREF_INTERNALRESOLUTIONY] = std::clamp(ini.ReadInteger("Display", "InternalResolutionY", 0), 0, 8192);
-        mPrefs[PREF_SCALINGFILTER] = std::clamp(ini.ReadInteger("Display", "ScalingFilter", 1), 0, 1);
+        mPrefs[PREF_SCALINGFILTER] = std::clamp(ini.ReadInteger("Display", "ScalingFilter", 1), 0, 2);
         mPrefs[PREF_HUDSCALE] = std::clamp(ini.ReadInteger("Display", "HudScale", 0), 0, 1);
         mPrefs[PREF_HITINDICATOR] = std::clamp(ini.ReadInteger("Display", "HitIndicator", 1), 0, 1);
         mPrefs[PREF_FIELDOFVIEW] = std::clamp(ini.ReadFloat("FieldOfView", "FieldOfView", 91.31f), 1.0f, 160.0f);
         mPrefs[PREF_VIEWMODELFIELDOFVIEW] =
             std::clamp(ini.ReadFloat("FieldOfView", "ViewmodelFieldOfView", 80.0f), 1.0f, 160.0f);
         mPrefs[PREF_STICKLAYOUT] = std::clamp(ini.ReadInteger("Controller", "StickLayout", 0), 0, 1);
+        mPrefs[PREF_PADICONS] = std::clamp(ini.ReadInteger("Controller","ButtonIcons",0),0,1);
         mPrefs[PREF_BUTTONLAYOUT] = std::clamp(ini.ReadInteger("Controller", "ButtonLayout", 0), 0, 1);
         mPrefs[PREF_LOOKSENSITIVITY] = std::clamp(ini.ReadFloat("Controller", "LookSensitivity", 5.0f), 0.1f, 20.0f);
         mPrefs[PREF_INVERTXAXIS] = std::clamp(ini.ReadInteger("Controller", "InvertXAxis", 0), 0, 1);

@@ -742,8 +742,11 @@ static void UncullPicks()
     }
 }
 
+static uintptr_t lastTestedEntity = 0;
+static bool lastPicked = false;
 static void CullDone_Hook(SafetyHookContext&)
 {
+    lastTestedEntity = 0;
     nPicks = 0;
     if (!bShadows || !SunCastsShadows())
         return;
@@ -1313,8 +1316,17 @@ static void AddTess(Caster& c, const float* W, const TessSpan& s)
     c.aBatches.push_back(b);
 }
 
+export void BeginBatchShadow(uintptr_t surface)
+{
+    if (!bShadows || !nPicks) return;
+    nSurface = surface;
+    nSurfaceVertices = *reinterpret_cast<const int32_t*>(g.nTessVertexCount);
+    nSurfaceIndexes = *reinterpret_cast<const int32_t*>(g.nTessIndexCount);
+}
+
 static void SurfaceCall_Hook(SafetyHookContext& ctx)
 {
+    if (!bShadows || !nPicks) return;
     nSurface = ctx.eax;
     nSurfaceVertices = *reinterpret_cast<const int32_t*>(g.nTessVertexCount);
     nSurfaceIndexes = *reinterpret_cast<const int32_t*>(g.nTessIndexCount);
@@ -1395,17 +1407,22 @@ static void ModelToWorld(float* W)
 // entities (RB_RenderDrawSurfList 0x4CC766 skips the flush), so tess is copied per surface rather than per flush.
 static void SurfaceReturn_Hook(SafetyHookContext&)
 {
+    if (!bShadows || !nPicks) return;
     const auto nEntity = *reinterpret_cast<const uintptr_t*>(g.nCurrentEntity);
+    if (!nEntity || nEntity == g.nWorldEntity) return;
+    if (lastTestedEntity != nEntity)
+    {
+        lastTestedEntity = nEntity;
+        lastPicked = IsSceneEntity(nEntity) && Picked(nEntity);
+    }
+    if (!lastPicked) return;
     const auto nShader = *reinterpret_cast<const uintptr_t*>(g.nTessShader);
+    if (!IsOpaqueShader(nShader)) return;
     const auto nType = nSurface ? *reinterpret_cast<const int32_t*>(nSurface) : -1;
     const auto bRigid = nType >= engine::nFirstRigid && nType <= engine::nLastRigid;
     const auto span = ReadTessSpan();
 
-    if (!bShadows || !IsSceneEntity(nEntity) || !IsOpaqueShader(nShader))
-        return;
     if (!bRigid && !IsTessUsable(span, nShader))
-        return;
-    if (!Picked(nEntity))
         return;
 
     auto* pCaster = EnsureCaster(nEntity);
@@ -1421,6 +1438,11 @@ static void SurfaceReturn_Hook(SafetyHookContext&)
         AddTess(*pCaster, W, span);
 }
 
+export const float* WeaponViewAxes()
+{
+    return reinterpret_cast<const float*>(g.nView)+3;
+}
+
 export bool ShadowsEnabled()
 {
     return bShadows;
@@ -1428,6 +1450,7 @@ export bool ShadowsEnabled()
 
 export bool ShadowsPending()
 {
+    if(UOTrace::active && nCasters > UOTrace::casters) UOTrace::casters = nCasters;
     return bShadows && nCasters;
 }
 
@@ -1440,6 +1463,14 @@ export void EndShadowFrame()
 }
 
 // call [ecx*4+...] at both surface calls once the exe is unpacked.
+// UO dispatch #2 immediately follows the stencil marker. Keep both hooks
+// as one pair so there is no return callback without a matching start.
+export void PairBatchShadow(uintptr_t dispatch)
+{
+    if (dispatch == g.aSurfaceCall[1])
+        aSurfaceHooks[3] = safetyhook::create_mid(reinterpret_cast<void*>(g.aSurfaceReturn[1]), SurfaceReturn_Hook);
+}
+
 static bool SurfaceCallsReady()
 {
     static constexpr uint8_t bCall[] = { 0xFF, 0x14, 0x8D };
@@ -1484,6 +1515,7 @@ public:
                 CullDoneHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nCullDone), CullDone_Hook);
                 for (int32_t i = 0; i < 2; ++i)
                 {
+                    if (i==1 && IsUnitedOffensive() && !IsMultiplayer()) continue;
                     const auto pCall = reinterpret_cast<void*>(g.aSurfaceCall[i]);
                     const auto pReturn = reinterpret_cast<void*>(g.aSurfaceReturn[i]);
                     aSurfaceHooks[i * 2] = safetyhook::create_mid(pCall, SurfaceCall_Hook);

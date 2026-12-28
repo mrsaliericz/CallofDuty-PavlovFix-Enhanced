@@ -26,6 +26,11 @@ static bool MatchesDesktop(const DEVMODEA* pMode)
 
 static LONG WINAPI ChangeDisplaySettingsA_Hook(DEVMODEA* pMode, DWORD nFlags)
 {
+    // Keep Windows Advanced Color on the desktop mode during UO renderer restarts.
+    if (!IsMultiplayer() &&
+        GetFileAttributesW(L"plugins\\UO-HDR.enabled") != INVALID_FILE_ATTRIBUTES &&
+        (!pMode || (nFlags & CDS_FULLSCREEN)))
+        return DISP_CHANGE_SUCCESSFUL;
     // Restore after a skipped set: the display never left the desktop mode.
     if (!pMode)
     {

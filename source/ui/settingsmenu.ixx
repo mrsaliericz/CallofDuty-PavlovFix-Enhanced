@@ -1,6 +1,8 @@
 module;
 
 #include <common.hxx>
+#include "padguide.hxx"
+#include <visibleclient.hxx>
 #include <format>
 #include <cstring>
 
@@ -130,10 +132,10 @@ static std::vector<Page> aPages =
 {
     { "pavlovfix_display", "Display", {
         { "Render Resolution:", "Display", "InternalResolutionX", PREF_INTERNALRESOLUTIONX, Kind::Scale, {}, true },
-        { "Scaling Filter:", "Display", "ScalingFilter", PREF_SCALINGFILTER, Kind::List, { { "Point", 0 }, { "Bilinear", 1 } }, true },
+        { "Scaling Filter:", "Display", "ScalingFilter", PREF_SCALINGFILTER, Kind::List, { { "Point", 0 }, { "Bilinear", 1 }, { "Lanczos 2", 2 } }, true },
         { "Max Frame Rate:", "Display", "MaxFrameRate", PREF_MAXFRAMERATE, Kind::List,
             { { "Unlocked", 0 }, { "Screen Refresh", 1 }, { "30Hz", 30 }, { "60Hz", 60 }, { "75Hz", 75 }, { "90Hz", 90 },
-              { "100Hz", 100 }, { "120Hz", 120 }, { "144Hz", 144 }, { "165Hz", 165 }, { "240Hz", 240 }, { "360Hz", 360 } } },
+              { "100Hz", 100 }, { "117 FPS", 117 }, { "120Hz", 120 }, { "144Hz", 144 }, { "165Hz", 165 }, { "240Hz", 240 }, { "360Hz", 360 } } },
         { "FPS Counter:", "Display", "FPSCounter", PREF_FPSCOUNTER, Kind::YesNo },
         { "HUD Scale:", "Display", "HudScale", PREF_HUDSCALE, Kind::List, { { "PC", 0 }, { "Console", 1 } } },
         { "Hit Indicator:", "Display", "HitIndicator", PREF_HITINDICATOR, Kind::YesNo },
@@ -156,6 +158,7 @@ static std::vector<Page> aPages =
     } },
     { "pavlovfix_controller", "Controller", {
         { "Stick Layout:", "Controller", "StickLayout", PREF_STICKLAYOUT, Kind::List, { { "Default", 0 }, { "Southpaw", 1 } } },
+        { "Button Icons:", "Controller", "ButtonIcons", PREF_PADICONS, Kind::List, { { "DualSense",0 }, { "Xbox",1 } } },
         { "Button Layout:", "Controller", "ButtonLayout", PREF_BUTTONLAYOUT, Kind::List, { { "Default", 0 }, { "Swapped", 1 } } },
         { "Look Sensitivity:", "Controller", "LookSensitivity", PREF_LOOKSENSITIVITY, Kind::List, Steps(1, 200, 1, "", 10) },
         { "Invert X Axis:", "Controller", "InvertXAxis", PREF_INVERTXAXIS, Kind::YesNo },
@@ -256,6 +259,8 @@ static std::string RowItem(const Row& r, int32_t nY)
 
     s += std::format("rect 5 {} OPTIONS_CONTROL_SIZE ", nY);
     s += szRowStyle;
+    if(r.ePref>=PREF_HDRMODE && r.ePref<=PREF_HDRPEAK)
+        return s + "action { play \"mouse_click\"; exec \"pavlovfix_hdr_live\"; } }\n";
     s += r.bRestart ? "action { play \"mouse_click\"; show pf_apply; } }\n" : "action { play \"mouse_click\"; } }\n";
     return s;
 }
@@ -284,13 +289,29 @@ mouseExit {{ setitemcolor {0} backcolor UI_BUTTON_BACK_COLOR }} }}
 )", szName, szGroup, szText, fX, nWidth, nWidth / 2, szAction);
 }
 
+static std::string TextItem(const std::string&, int32_t, int32_t);
 static std::string PageMenu(const Page& p)
 {
-    auto s = MenuStart(p.szMenu, p.szTitle, "hide pf_apply; exec \"pavlovfix_load\"", "exec \"pavlovfix_save\"");
+    const bool hdrPage = !IsMultiplayer() && !strcmp(p.szMenu,"pavlovfix_display");
+    auto s = MenuStart(p.szMenu, p.szTitle, hdrPage ? "hide pf_apply; exec \"pavlovfix_hdr_open\"" : "hide pf_apply; exec \"pavlovfix_load\"", "exec \"pavlovfix_save\"");
 
     for (size_t i = 0; i < p.aRows.size(); ++i)
-        s += RowItem(p.aRows[i], 40 + static_cast<int32_t>(i) * 15);
+        s += RowItem(p.aRows[i], 40 + static_cast<int32_t>(i) * 15 + (hdrPage && i>=6 ? 18 : 0));
 
+    if(!strcmp(p.szMenu,"pavlovfix_controller")){
+        auto guide=ButtonItem("pf_guide","pf_guide","View controls",92.5f,140,"exec \"pavlovfix_guide\"");
+        guide.replace(guide.find(" 295 "),5," 180 ");
+        guide.replace(guide.find("visible 0"),9,"visible 1");
+        s+=guide;
+    }
+    if(hdrPage)
+    {
+        s += TextItem("text \"HDR calibration\"",16,137);
+        s += TextItem("text \"Left strip: peak, paper white, dark steps.\"",16,232);
+        s += TextItem("text \"HDR automatically uses scRGB.\"",16,247);
+        s += TextItem("text \"Windows restores its prior state on exit.\"",16,262);
+        s += TextItem("text \"Keep SMAA off for HDR.\"",16,277);
+    }
     return s + ButtonItem("pf_apply", "pf_apply", "@MENU_APPLY", 112.5f, 100, "exec \"pavlovfix_save\"; exec \"vid_restart\"") + "}\n";
 }
 
@@ -338,7 +359,7 @@ static std::string BuildMenu()
     if (GetClientRect(WindowFromDC(wglGetCurrentDC()), &rc))
     {
         nWindowW = rc.right;
-        nWindowH = rc.bottom;
+        nWindowH = VisibleClientHeight(WindowFromDC(wglGetCurrentDC()),rc);
     }
 
     std::string s = "#include \"ui/menudef.h\"\n{\n";
@@ -796,6 +817,20 @@ static SafetyHookInline CbufExecuteTextHook{};
 
 static void __cdecl CbufExecuteText_Hook(int32_t nWhen, const char* szText)
 {
+    if(szText && !strncmp(szText,"pavlovfix_guide",15)){
+        PadGuide::request=8 | int(CvarValue("pf_ButtonIcons")>0) | (int(CvarValue("pf_StickLayout")>0)<<1) | (int(CvarValue("pf_ButtonLayout")>0)<<2);
+        return;
+    }
+    if(szText && !strncmp(szText,"pavlovfix_hdr_",14))
+    {
+        if(!strncmp(szText,"pavlovfix_hdr_open",18)) Load();
+        HdrCalibration::white = std::clamp(int(CvarValue("pf_HDRWhite")),80,350);
+        HdrCalibration::peak = std::clamp(int(CvarValue("pf_HDRPeak")),0,4000);
+        HdrCalibration::mode = std::clamp(int(CvarValue("pf_HDRMode")),0,2);
+        HdrCalibration::preview=true;
+        return;
+    }
+    if (szText && !strncmp(szText, "pavlovfix_save", 14)) HdrCalibration::preview=false;
     if (szText && !strncmp(szText, "pavlovfix_save", 14))
         return Save();
 
@@ -844,6 +879,17 @@ public:
     {
         PavlovFix::onInitEvent() += []()
         {
+            if(!IsMultiplayer())
+            {
+                auto& rows=aPages.front().aRows;
+                rows.push_back({"HDR:", "Display","HDRMode",PREF_HDRMODE,Kind::List,{{"Off",0},{"On",1},{"Follow Windows",2}}});
+                rows.push_back({"Paper white:", "Display","HDRWhite",PREF_HDRWHITE,Kind::List,Steps(80,350,10," nits")});
+                auto peaks=Steps(250,600,10," nits");
+                peaks.insert(peaks.begin(),{"Auto (display)",0});
+                for(int n: {650,700,750,800,850,900,950,1000,1100,1200,1400,1600,2000,3000,4000})
+                    peaks.emplace_back(std::format("{} nits",n),float(n));
+                rows.push_back({"Peak brightness:", "Display","HDRPeak",PREF_HDRPEAK,Kind::List,peaks});
+            }
             if (HasAchievements())
                 aPages.back().aRows.push_back({ "Achievement Notification:", "General", "AchievementNotification",
                     PREF_ACHIEVEMENTNOTIFICATION, Kind::YesNo });

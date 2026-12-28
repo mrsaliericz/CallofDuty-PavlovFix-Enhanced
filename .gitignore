@@ -351,3 +351,9 @@ source/resources/VersionDefs.h
 
 # Left behind when the folder sync replaces a file another program still has open
 .fuse_hidden*
+
+/local-icons/
+*.pk3
+*.raw
+*.renderer
+*.log

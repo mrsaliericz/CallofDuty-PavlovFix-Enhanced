@@ -787,6 +787,15 @@ export std::optional<PadBinding> PadBindingFor(std::string_view command)
             binding = other;
     }
 
+    if (!IsMultiplayer())
+    {
+        if (command == "+sprint") binding = PadBinding{BTN_LS,true};
+        if (command == "weaponslot grenade") binding = PadBinding{BTN_RB,false};
+        if (command == "weapnext") binding = PadBinding{BTN_Y,false};
+        if (command == "weapalt" || command == "weapprev") return std::nullopt;
+        if (command == "savegame quicksave") binding = PadBinding{BTN_UP,false};
+        if (command == "loadgame quicksave") binding = PadBinding{BTN_DOWN,false};
+    }
     if (binding)
         binding->nButton = std::countr_zero(ApplyLayout(static_cast<uint16_t>(1 << binding->nButton)));
     return binding;
@@ -804,8 +813,63 @@ static void ReleaseUse()
 }
 
 // Whatever is held has to let go on the way into a menu, or the game keeps firing behind it.
+static bool CampaignPad() { return !IsMultiplayer(); }
+static uint64_t requested, equipped, firing;
+static void StopGrenade()
+{
+    if (firing) Exec("-attack\n");
+    requested = equipped = firing = 0;
+}
+static void CampaignButtons(unsigned pressed, unsigned released, unsigned held, uint64_t now)
+{
+    constexpr unsigned bumpers = (1<<BTN_LB)|(1<<BTN_RB);
+    if(IsUnitedOffensive()){
+        if (released & (1<<BTN_LS)) Exec("-sprint\n");
+        if (pressed & (1<<BTN_LS)) Exec("+sprint\n");
+    } else if((pressed & (1<<BTN_LS)) && !DrivingTank()) Exec("set cl_run 1\n");
+    if (pressed & (1<<BTN_DOWN)) { StopGrenade(); Exec("loadgame quicksave\n"); return; }
+    if (pressed & (1<<BTN_UP)) Exec("savegame quicksave\n");
+    if(DrivingTank()){StopGrenade();return;}
+    if ((held & (1<<BTN_RT)) || (pressed & (1<<BTN_Y))) { StopGrenade(); return; }
+    if ((pressed & bumpers) && !requested) {
+        requested = now;
+        if (!FragEquipped()) Exec("weaponslot grenade\n");
+    }
+    if (!requested) return;
+    if (!FragEquipped()) {
+        if (equipped || now-requested>1800) StopGrenade();
+        return;
+    }
+    if (!equipped) equipped = now;
+    if (!firing && now-equipped>=250) { firing=now; Exec("+attack\n"); }
+    if (firing && !(held & bumpers) && now-firing>=120) StopGrenade();
+}
+
+// Tracked vehicles treat even a tiny sideways command as steering. Send
+// independent keyboard-like axes with separate entry and release thresholds.
+struct TankInput
+{
+    int turn=0, throttle=0;
+    static int axis(float value,int previous,float enter,float leave)
+    {
+        if(value>=enter)return 1;
+        if(value<=-enter)return -1;
+        if(previous && value*previous>=leave)return previous;
+        return 0;
+    }
+    void update(float x,float y)
+    {
+        const float ax=std::abs(x),ay=std::abs(y);
+        turn=axis(x,turn,(std::max)(.23f,.40f*ay),(std::max)(.13f,.26f*ay));
+        throttle=axis(y,throttle,(std::max)(.16f,.32f*ax),(std::max)(.09f,.19f*ax));
+    }
+};
+static TankInput tracks;
+
 static void ReleaseGameButtons()
 {
+    StopGrenade();
+    if (CampaignPad() && IsUnitedOffensive() && (nHeldGameButtons & (1<<BTN_LS))) Exec("-sprint\n");
     for (const auto& action : aActions)
         if (action.szRelease && (nHeldGameButtons & (1 << action.nButton)))
             Exec(action.szRelease);
@@ -813,6 +877,7 @@ static void ReleaseGameButtons()
     if (nHeldGameButtons & (1 << BTN_X))
         ReleaseUse();
 
+    tracks={};
     nHeldGameButtons = 0;
     bStanceHeld = false;
     bAdsHeld = false;
@@ -908,7 +973,7 @@ static void UpdateUseHoldTime()
     }
 }
 
-static bool IsLookingAtWeapon()
+static bool IsLookingAtWeapon(bool& usable)
 {
     const auto nGame = GameBase();
     if (!nGame)
@@ -923,6 +988,7 @@ static bool IsLookingAtWeapon()
     if (nHint >= game::nEntityNone)
         return false;
 
+    usable = nHint != 0;
     const auto nEntity = nPlayer + nHint * game::g.nEntitySize;
     if (*reinterpret_cast<uint8_t*>(nEntity) != game::nTypeItem)
         return false;
@@ -939,8 +1005,10 @@ static void UpdateUse(uint16_t nPressed, uint16_t nReleased, uint64_t nNow)
     {
         Exec("+activate\n");
         nUsePressedAt = nNow;
-        bReloadOnTap = IsLookingAtWeapon();
-        if (!bReloadOnTap)
+        bool usable = false;
+        const bool weapon = IsLookingAtWeapon(usable);
+        bReloadOnTap = !CampaignPad() && weapon;
+        if (!bReloadOnTap && !(CampaignPad() && (usable || FixedGun())))
             Exec("+reload\n");
     }
 
@@ -960,11 +1028,18 @@ static void TickGame(const PadState& state, uint16_t nButtons, uint64_t nNow)
     nHeldGameButtons = (nHeldGameButtons | nPressed) & nButtons;
 
     // The mouse's aim toggle is cl_run 0, which turns +speed the other way round.
-    if (nPressed & (1 << BTN_LT))
-        Exec("set cl_run 1\n");
+    const bool mounted = CampaignPad() && FixedGun();
+    static bool hadSpeed = false;
+    if (mounted && hadSpeed) { Exec("-speed\n"); hadSpeed = false; }
+    if (nReleased & (1 << BTN_LT)) hadSpeed = false;
+    if (!mounted && (nPressed & (1 << BTN_LT)))
+        { hadSpeed = true; Exec("set cl_run 1\n"); }
 
+    if (CampaignPad()) CampaignButtons(nPressed,nReleased,nHeldGameButtons,nNow);
     for (const auto& action : aActions)
     {
+        if (mounted && action.nButton == BTN_LT) continue;
+        if (CampaignPad() && (action.nButton==BTN_LS || action.nButton==BTN_LB || action.nButton==BTN_RB)) continue;
         if (nPressed & (1 << action.nButton))
             Exec(action.szPress);
         else if (action.szRelease && (nReleased & (1 << action.nButton)))
@@ -978,8 +1053,21 @@ static void TickGame(const PadState& state, uint16_t nButtons, uint64_t nNow)
         Tap(engine::nKeyEscape);
 
     const auto sticks = SplitSticks(state);
-    fMoveRight = sticks.fMoveX;
-    fMoveForward = sticks.fMoveY;
+    if(DrivingTank()){
+        tracks.update(sticks.fMoveX,sticks.fMoveY);
+        fMoveRight=float(tracks.turn);
+        fMoveForward=float(tracks.throttle);
+    }else{
+        tracks={};
+        fMoveRight=sticks.fMoveX;
+        fMoveForward=sticks.fMoveY;
+        // Base CoD has no UO sprint. LS requests full running input.
+        if(CampaignPad() && !IsUnitedOffensive() && (nHeldGameButtons & (1<<BTN_LS)) &&
+           fMoveForward>.12f && !mounted){
+            const auto scale=1.f/(std::max)(std::abs(fMoveRight),fMoveForward);
+            fMoveRight*=scale; fMoveForward*=scale;
+        }
+    }
     fLookX = sticks.fLookX;
     fLookY = sticks.fLookY;
 

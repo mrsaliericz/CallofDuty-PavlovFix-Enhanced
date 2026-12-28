@@ -1,7 +1,12 @@
 module;
 
 #include <common.hxx>
+#include <visibleclient.hxx>
 #include <gl/GL.h>
+#include "uohdr.hxx"
+#include <shobjidl.h>
+#pragma comment(lib,"ole32.lib")
+#pragma comment(lib,"uuid.lib")
 #include <atomic>
 #include <cstring>
 
@@ -100,6 +105,7 @@ static SafetyHookInline DrawBufferHook{};
 static SafetyHookInline ReadBufferHook{};
 static SafetyHookInline ReadPixelsHook{};
 static SafetyHookInline CopyTexSubImageHook{};
+static SafetyHookInline CopyTexImageHook{};
 
 static fnGen glGenFramebuffers{};
 static fnGen glGenRenderbuffers{};
@@ -164,8 +170,64 @@ static bool Load()
         glCheckFramebufferStatus && glBlitFramebuffer;
 }
 
+static UOHdr::Output* scOutput = nullptr;
+
+export void RecordUOMaterial(uintptr_t shader,int type)
+{
+    if(scOutput && scOutput->trace)
+        scOutput->trace->note(shader,type);
+}
+#include "lanczos.hxx"
+static std::atomic<bool> hdrXboxGamma=false;
+static bool hdrCapable=false,fp16Frame=false;
+static bool NeedFloat(){return HdrCalibration::mode.load() && !WantsSmaa();}
+static bool reportScale=true;
+static ULONGLONG retryOutput=0;
+static volatile LONG* hdrCommand=nullptr;
+static HANDLE hdrMapping=nullptr;
+static int lastMode=-1;
+static void SetWindowsMode(HWND win,int mode)
+{
+    if (!hdrCommand && mode==2) return;
+    if (!hdrCommand)
+    {
+        MONITORINFOEXW device{};
+        device.cbSize=sizeof(device);
+        if(!GetMonitorInfoW(MonitorFromWindow(win,MONITOR_DEFAULTTONEAREST),&device))return;
+        wchar_t key[64]{};
+        swprintf_s(key,L"Local\\PavlovHDR_%lu",GetCurrentProcessId());
+        hdrMapping=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,12,key);
+        if(!hdrMapping || GetLastError()==ERROR_ALREADY_EXISTS)return;
+        hdrCommand=static_cast<volatile LONG*>(MapViewOfFile(hdrMapping,FILE_MAP_WRITE,0,0,12));
+        if(!hdrCommand)return;
+        hdrCommand[0]=mode;
+        wchar_t file[MAX_PATH]{},cmd[2*MAX_PATH]{};
+        if(!GetModuleFileNameW(nullptr,file,MAX_PATH)||!wcsrchr(file,L'\\'))return;
+        wcsrchr(file,L'\\')[1]=0;
+        wcscat_s(file,L"plugins\\WindowsHDR.exe");
+        swprintf_s(cmd,L"\"%s\" %lu %s",file,GetCurrentProcessId(),device.szDevice);
+        STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};
+        if(!CreateProcessW(file,cmd,nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi))
+        {
+            LogWarn("Windows HDR helper unavailable: {}",GetLastError());
+            return;
+        }
+        CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
+    }
+    else InterlockedExchange(hdrCommand,mode);
+    LogInfo("Windows HDR mode requested: {}",mode);
+}
+static void DropOutput()
+{
+    HdrCalibration::active=false;
+    delete scOutput;
+    scOutput = nullptr;
+}
 static void Forget()
 {
+    DropOutput();
+    Lanczos::reset(false);
+    hdrCapable=false;
     nFrame = nResolveFrame = nColor = nDepth = nResolveColor = nResolveDepth = 0;
     bActive = false;
     bBound = false;
@@ -177,6 +239,7 @@ static void Destroy()
     if (hContext != wglGetCurrentContext())
         return Forget();
 
+    Lanczos::reset(true);
     if (glDeleteFramebuffers && nFrame)
         glDeleteFramebuffers(1, &nFrame);
     if (glDeleteFramebuffers && nResolveFrame)
@@ -193,21 +256,27 @@ static void Destroy()
     Forget();
 }
 
-static bool Build(int32_t nX, int32_t nY)
+static bool Build(int32_t nX, int32_t nY, bool tryHdr)
 {
     Destroy();
 
+    hdrCapable=tryHdr;
+    reportScale=true;
+    retryOutput=0;
+    fp16Frame=tryHdr && NeedFloat();
+    const GLenum colorFormat = fp16Frame ? 0x881A : nRGBA8;
     glGenFramebuffers(1, &nFrame);
     glBindFramebuffer(nFramebuffer, nFrame);
 
     const std::pair<GLuint*, GLenum> attachments[] =
     {
-        { &nColor, nRGBA8 },
+        { &nColor, colorFormat },
         { &nDepth, nDepth24Stencil8 },
     };
 
     for (const auto& [pName, nFormat] : attachments)
     {
+        if(pName==&nColor && nSamples<=1 && Lanczos::source(nX,nY,colorFormat))continue;
         glGenRenderbuffers(1, pName);
         glBindRenderbuffer(nRenderbuffer, *pName);
 
@@ -216,7 +285,7 @@ static bool Build(int32_t nX, int32_t nY)
         else
             glRenderbufferStorage(nRenderbuffer, nFormat, nX, nY);
 
-        const auto nAttachment = nFormat == nRGBA8 ? nColorAttachment0 : nDepthStencilAttach;
+        const auto nAttachment = nFormat == colorFormat ? nColorAttachment0 : nDepthStencilAttach;
         glFramebufferRenderbuffer(nFramebuffer, nAttachment, nRenderbuffer, *pName);
     }
 
@@ -227,10 +296,12 @@ static bool Build(int32_t nX, int32_t nY)
     {
         glGenFramebuffers(1, &nResolveFrame);
         glBindFramebuffer(nFramebuffer, nResolveFrame);
+        if(!Lanczos::source(nX,nY,colorFormat)){
         glGenRenderbuffers(1, &nResolveColor);
         glBindRenderbuffer(nRenderbuffer, nResolveColor);
-        glRenderbufferStorage(nRenderbuffer, nRGBA8, nX, nY);
+        glRenderbufferStorage(nRenderbuffer, colorFormat, nX, nY);
         glFramebufferRenderbuffer(nFramebuffer, nColorAttachment0, nRenderbuffer, nResolveColor);
+        }
         glGenRenderbuffers(1, &nResolveDepth);
         glBindRenderbuffer(nRenderbuffer, nResolveDepth);
         glRenderbufferStorage(nRenderbuffer, nDepth24Stencil8, nX, nY);
@@ -247,6 +318,7 @@ static bool Build(int32_t nX, int32_t nY)
         return false;
     }
 
+    LogInfo("Frame color {} MSAA {}x",fp16Frame?"RGBA16F":"RGBA8",nSamples);
     nRenderX = nX;
     nRenderY = nY;
     return true;
@@ -290,23 +362,98 @@ static Fit FitToWindow(int32_t nWindowW, int32_t nWindowH)
     return fit;
 }
 
+static HWND fullscreenOwner=nullptr;
+static bool reportedFocus=false;
+static void UpdateShellFullscreen(){
+    if(!fullscreenOwner)return;
+    const bool focused=GetForegroundWindow()==fullscreenOwner;
+    if(focused==reportedFocus)return;
+    reportedFocus=focused;
+    if(focused)SetWindowPos(fullscreenOwner,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+    const HRESULT com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    if(SUCCEEDED(com)||com==RPC_E_CHANGED_MODE){
+        ITaskbarList2* taskbar=nullptr;
+        if(SUCCEEDED(CoCreateInstance(CLSID_TaskbarList,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&taskbar)))){
+            if(SUCCEEDED(taskbar->HrInit()) && SUCCEEDED(taskbar->MarkFullscreenWindow(fullscreenOwner,focused)))
+                LogInfo("Explorer fullscreen active={}",focused);
+            taskbar->Release();
+        }
+        if(SUCCEEDED(com))CoUninitialize();
+    }
+}
+
 static void Present()
 {
     if (!bActive)
         return;
 
+    UpdateShellFullscreen();
+    UOTrace::Scope timer(UOTrace::present);
     bBound = false;
 
     RECT rc{};
     if (!GetClientRect(WindowFromDC(wglGetCurrentDC()), &rc) || rc.right <= 0 || rc.bottom <= 0)
         return;
 
-    const auto fit = FitToWindow(static_cast<int32_t>(rc.right), static_cast<int32_t>(rc.bottom));
+    static int cw=0,ch=0,visible=0;
+    if(reportScale || cw!=rc.right || ch!=rc.bottom){
+        cw=rc.right;ch=rc.bottom;
+        visible=VisibleClientHeight(WindowFromDC(wglGetCurrentDC()),rc);
+        reportScale=true;
+    }
+    auto fit = FitToWindow(cw,visible);
+    fit.nY+=ch-visible; // GL origin is bottom left.
+    if(reportScale){
+        GLint vp[4]{};
+        glGetIntegerv(GL_VIEWPORT,vp);
+        LogInfo("Scale: engine {}x{}, viewport {}x{}, framebuffer {}x{} -> visible {}x{}, GL offset {},{}",
+            *reinterpret_cast<int*>(g.nVidWidth),*reinterpret_cast<int*>(g.nVidHeight),
+            vp[2],vp[3],nRenderX,nRenderY,fit.nW,fit.nH,fit.nX,fit.nY);
+        reportScale=false;
+    }
 
     const auto bScissor = glIsEnabled(GL_SCISSOR_TEST);
     if (bScissor)
         glDisable(GL_SCISSOR_TEST);
 
+    if(hdrCapable)
+    {
+        if(HdrCalibration::draw)
+        {
+            glBindFramebuffer(nFramebuffer,nFrame);
+            HdrCalibration::draw(nRenderX,nRenderY);
+        }
+        auto win=WindowFromDC(wglGetCurrentDC());
+        const int mode=HdrCalibration::mode.load();
+        const auto now=GetTickCount64();
+        if(mode!=lastMode)
+        {
+            lastMode=mode;
+
+            if(!mode)DropOutput();
+            SetWindowsMode(win,mode);
+            retryOutput=now;
+        }
+        static LONG lastStatus=0;
+        if(hdrCommand && lastStatus!=hdrCommand[1])
+        {
+            lastStatus=hdrCommand[1];
+            HdrCalibration::status=lastStatus;
+            LogInfo("Windows HDR status {} (1 SDR, 2 HDR)",lastStatus);
+            retryOutput=now;
+        }
+    }
+
+    // Resolve straight to a single-sample window if there is no scaling or SMAA.
+    if(ch==visible && !scOutput && nSamples>1 && !fit.bBars && fit.nW==nRenderX && fit.nH==nRenderY && !WantsSmaa() && !IsMultiplayer()){
+        glBindFramebuffer(nReadFramebuffer,nFrame);
+        glBindFramebuffer(nDrawFramebuffer,0);
+        glBlitFramebuffer(0,0,nRenderX,nRenderY,0,0,nRenderX,nRenderY,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+        glBindFramebuffer(nFramebuffer,0);
+        if(bScissor) glEnable(GL_SCISSOR_TEST);
+        if(UOTrace::active) ++UOTrace::direct;
+        return;
+    }
     if (nSamples > 1)
     {
         glBindFramebuffer(nReadFramebuffer, nFrame);
@@ -316,8 +463,93 @@ static void Present()
 
     const auto nShown = nSamples > 1 ? nResolveFrame : nFrame;
     ApplySmaa(nShown, nRenderX, nRenderY);
-
-    glBindFramebuffer(nReadFramebuffer, nShown);
+    const bool filtered=Lanczos::run(fit.nW,fit.nH,fp16Frame);
+    const auto displayFrame=filtered?Lanczos::fbo[1]:nShown;
+    const int outW=filtered?fit.nW:nRenderX, outH=filtered?fit.nH:nRenderY;
+    if(scOutput && (scOutput->w!=outW||scOutput->h!=outH))DropOutput();
+    if(hdrCapable){
+        auto win=WindowFromDC(wglGetCurrentDC());
+        const auto now=GetTickCount64();
+        if(fp16Frame && NeedFloat() && !scOutput && now>=retryOutput && !WantsSmaa())
+        {
+            retryOutput=now+2000;
+            MONITORINFOEXW mi{};mi.cbSize=sizeof(mi);
+            if(GetMonitorInfoW(MonitorFromWindow(win,MONITOR_DEFAULTTONEAREST),&mi))
+            {
+                static bool wasHdr=true;
+                // Avoid constructing D3D resources on every poll of an SDR desktop.
+                static Microsoft::WRL::ComPtr<IDXGIFactory1> sdrFactory;
+                const bool shouldProbe=wasHdr || !sdrFactory || !sdrFactory->IsCurrent() ||
+                    (hdrCommand && hdrCommand[1]==2);
+                if(shouldProbe)
+                {
+                    scOutput=new UOHdr::Output;
+                    if(!scOutput->init(win,outW,outH))
+                    {
+                        if(wasHdr)LogWarn("HDR unavailable, SDR fallback. HDR={} line={} hr={}",scOutput->hdr,scOutput->line,static_cast<long>(scOutput->error));
+                        if(!scOutput->hdr) sdrFactory=scOutput->factory;
+                        wasHdr=false;
+                        DropOutput();
+                    }
+                    else
+                    {
+                        sdrFactory.Reset();
+                        wasHdr=true;
+                        HdrCalibration::detected=int(scOutput->peak+0.5f);
+                        LogInfo("HDR scRGB initialized. Display peak {} nits",scOutput->peak);
+                    }
+                }
+            }
+        }
+    }
+    if (scOutput)
+    {
+        if (!scOutput->current() ||
+            MonitorFromWindow(scOutput->owner, MONITOR_DEFAULTTONEAREST)!=scOutput->monitor)
+        {
+            LogInfo("HDR display changed, rechecking output");
+            DropOutput();
+        }
+        else if ((fit.bBars && (rc.right-fit.nW>3 || rc.bottom-fit.nH>3)) || WantsSmaa())
+        {
+            if (scOutput->attached)
+            {
+                scOutput->target->SetRoot(nullptr);
+                scOutput->comp->Commit();
+                scOutput->attached=false;
+                HdrCalibration::active=false;
+                LogInfo("HDR output hidden");
+            }
+        }
+        else
+        {
+            scOutput->xboxGamma=hdrXboxGamma.load();
+            static int previousGamma=-1;
+            if(!scOutput->attached || previousGamma!=int(scOutput->xboxGamma)){
+                previousGamma=int(scOutput->xboxGamma);
+                LogInfo("HDR Xbox 360 gamma: {}",previousGamma);
+            }
+            scOutput->whiteNits=HdrCalibration::white.load();
+            scOutput->peakNits=HdrCalibration::peak.load();
+            scOutput->preview=HdrCalibration::preview.load() || HdrCalibration::panel.load();
+            const bool first = !scOutput->attached;
+            const bool tracing=scOutput->trace!=nullptr;
+            if (!scOutput->render(displayFrame) || !scOutput->show())
+            {
+                LogWarn("HDR presentation failed, using SDR. Line {} hr={}",scOutput->line,static_cast<long>(scOutput->error));
+                DropOutput();
+            }
+            else if(tracing!=(scOutput->trace!=nullptr)){
+                if(scOutput->trace) LogInfo("HDR material capture started");
+                else LogInfo("HDR material capture finished: {} samples",scOutput->frames);
+            }
+            else if(first){
+                HdrCalibration::active=true;
+                LogInfo("HDR scRGB presented {}x{}",outW,outH);
+            }
+        }
+    }
+    glBindFramebuffer(nReadFramebuffer, displayFrame);
     glBindFramebuffer(nDrawFramebuffer, 0);
 
     if (fit.bBars)
@@ -329,7 +561,7 @@ static void Present()
     const GLenum nFilter = nWantFilter == 0 ? GL_NEAREST : GL_LINEAR;
     const auto nRight = fit.nX + fit.nW;
     const auto nTop = fit.nY + fit.nH;
-    glBlitFramebuffer(0, 0, nRenderX, nRenderY, fit.nX, fit.nY, nRight, nTop, GL_COLOR_BUFFER_BIT, nFilter);
+    glBlitFramebuffer(0, 0, outW, outH, fit.nX, fit.nY, nRight, nTop, GL_COLOR_BUFFER_BIT, nFilter);
 
     glBindFramebuffer(nFramebuffer, 0);
 
@@ -377,10 +609,22 @@ static void ReadScene(GLint nX, GLint nY, GLsizei nW, GLsizei nH, GLbitfield nMa
 static void APIENTRY ReadPixels_Hook(GLint nX, GLint nY, GLsizei nW, GLsizei nH, GLenum nFormat, GLenum nType,
     void* pData)
 {
+    UOTrace::Scope timer(UOTrace::read);
+    if(UOTrace::active) ++UOTrace::reads;
     const GLbitfield nMask = nFormat == GL_DEPTH_COMPONENT ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT;
     ReadScene(nX, nY, nW, nH, nMask, [&]()
     {
         ReadPixelsHook.stdcall<void>(nX, nY, nW, nH, nFormat, nType, pData);
+    });
+}
+
+// A new texture needs the same single-sample source as a texture update.
+static void APIENTRY CopyTexImage_Hook(GLenum target, GLint level, GLenum format,
+    GLint x, GLint y, GLsizei w, GLsizei h, GLint border)
+{
+    const bool depth = format == GL_DEPTH_COMPONENT || (format >= 0x81A5 && format <= 0x81A7);
+    ReadScene(x,y,w,h,depth ? GL_DEPTH_BUFFER_BIT : GL_COLOR_BUFFER_BIT,[&](){
+        CopyTexImageHook.stdcall<void>(target,level,format,x,y,w,h,border);
     });
 }
 
@@ -397,6 +641,7 @@ static void APIENTRY CopyTexSubImage_Hook(GLenum nTarget, GLint nLevel, GLint nT
 static int32_t Setup(int32_t nResult, int32_t nWidth, int32_t nHeight)
 {
     Destroy();
+    fullscreenOwner=nullptr;
     hContext = wglGetCurrentContext();
 
     const auto nX = nWantX.load();
@@ -424,7 +669,26 @@ static int32_t Setup(int32_t nResult, int32_t nWidth, int32_t nHeight)
     glGetIntegerv(nMaxSamples, &nDeviceMax);
     nSamples = glRenderbufferStorageMultisample ? std::clamp(nWantSamples.load(), 0, nDeviceMax) : 0;
 
-    if (!Build(nX, nY))
+    const bool fitDesktop = !IsMultiplayer() &&
+        GetFileAttributesW(L"plugins\\UO-HDR.enabled") != INVALID_FILE_ATTRIBUTES;
+    // Window geometry must also match the display when SMAA disables scRGB.
+    const bool requestHdr = fitDesktop && !WantsSmaa();
+    if (fitDesktop)
+    {
+        HWND win = WindowFromDC(wglGetCurrentDC());
+        MONITORINFO mi{sizeof(mi)};
+        if (win && GetMonitorInfoW(MonitorFromWindow(win,MONITOR_DEFAULTTONEAREST), &mi))
+        {
+            const RECT desk = mi.rcMonitor;
+            const auto width = desk.right-desk.left, height = desk.bottom-desk.top;
+            SetWindowLongPtrW(win,GWL_STYLE,(GetWindowLongPtrW(win,GWL_STYLE)&~WS_OVERLAPPEDWINDOW)|WS_POPUP);
+            SetWindowPos(win,HWND_TOP,desk.left,desk.top,width,height,SWP_NOACTIVATE|SWP_FRAMECHANGED);
+            fullscreenOwner=win;
+            reportedFocus=false;
+            LogInfo("Display {}x{}, window {}x{}",width,height,width,height);
+        }
+    }
+    if (!Build(nX, nY, requestHdr) && !(requestHdr && Build(nX,nY,false)))
     {
         LogWarn("InternalRes: the driver refused a {}x{} framebuffer, internal resolution is off", nX, nY);
         return nResult;
@@ -490,6 +754,11 @@ static void __cdecl EndFrame_Hook()
 
     Present();
     EndFrameHook.ccall<void>();
+    // Reallocate only between frames so no half-rendered scene changes format.
+    if(bActive && hdrCapable && NeedFloat()!=fp16Frame){
+        bActive=Build(nRenderX,nRenderY,true) || Build(nRenderX,nRenderY,false);
+        if(!bActive)LogWarn("Frame format change failed");
+    }
     Bind();
 }
 
@@ -520,6 +789,10 @@ public:
     {
         PavlovFix::onInitEvent() += []()
         {
+            BindBool(hdrXboxGamma,PREF_XBOX360GAMMA);
+            BindInt(HdrCalibration::white,PREF_HDRWHITE);
+            BindInt(HdrCalibration::peak,PREF_HDRPEAK);
+            BindInt(HdrCalibration::mode,PREF_HDRMODE);
             BindInt(nWantX, PREF_INTERNALRESOLUTIONX);
             BindInt(nWantY, PREF_INTERNALRESOLUTIONY);
             BindInt(nWantFilter, PREF_SCALINGFILTER);
@@ -539,6 +812,9 @@ public:
                     ReadBufferHook = safetyhook::create_inline(pRead, ReadBuffer_Hook);
                     ReadPixelsHook = safetyhook::create_inline(pPixels, ReadPixels_Hook);
                     CopyTexSubImageHook = safetyhook::create_inline(pCopy, CopyTexSubImage_Hook);
+                    if (!IsMultiplayer())
+                        if (auto create = GetProcAddress(hOpenGL,"glCopyTexImage2D"))
+                            CopyTexImageHook = safetyhook::create_inline(create, CopyTexImage_Hook);
                 }
             });
 

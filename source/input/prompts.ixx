@@ -2,6 +2,7 @@ module;
 
 #include <common.hxx>
 #include <charconv>
+#include <atomic>
 #include <format>
 #include <optional>
 #include <span>
@@ -14,6 +15,8 @@ export module prompts;
 import common;
 import logging;
 import controller;
+import settings;
+static std::atomic<int> iconStyle{0};
 
 // Every hint that names a key (use, pickups, doors, the MG42, script hint strings, stance hints) asks
 // one cgame lookup for the names bound to a command, and so do the scripts through getKeyBinding. While
@@ -99,7 +102,17 @@ static void KeyNames_Hook(SafetyHookContext& ctx)
     if (bMove)
         label = IsSouthpaw() ? "RIGHT STICK" : "LEFT STICK";
     else
-        label = aLabels[binding->nButton];
+    {
+        static constexpr const char* dual[] = {
+            "\x10","\x11","\x12","\x13","\x18","\x19","\x1a","\x1b",
+            "CREATE","OPTIONS","\x1c","\x1d","\x1e","\x1f","\x0e","\x0f"
+        };
+        static constexpr const char* xbox[BTN_COUNT] = {
+            "\x14","\x15","\x16","\x17","\x01","\x02","\x03","\x04",
+            "\x07","\x08","\x05","\x06","\x1e","\x1f","\x0e","\x0f"
+        };
+        label = IsMultiplayer()?aLabels[binding->nButton]:(iconStyle.load()?xbox:dual)[binding->nButton];
+    }
 
     const auto bHold = binding && binding->bHold;
     if (bHold && !bScriptAsks)
@@ -375,6 +388,7 @@ public:
     {
         PavlovFix::onInitEvent() += []()
         {
+            BindInt(iconStyle,PREF_PADICONS);
             CallbackHandler::RegisterCallback(CgameDll(), HookCgame);
             if (!IsMultiplayer())
                 std::thread(HookMessages).detach();

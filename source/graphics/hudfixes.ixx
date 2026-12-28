@@ -589,7 +589,9 @@ static void SetGL2D_Hook(SafetyHookContext& ctx)
 // cursor trails and overlay notifications included. The back buffer is wiped as it comes back.
 static BOOL WINAPI SwapBuffers_Hook(HDC hDC)
 {
+    const auto beforeSwap = UOTrace::active ? UOTrace::clockQ() : 0;
     const auto bResult = SwapBuffersHook.stdcall<BOOL>(hDC);
+    if(beforeSwap) UOTrace::swapTicks += UOTrace::clockQ()-beforeSwap;
 
     if (IsWide())
     {
@@ -1028,6 +1030,41 @@ static void ConsoleMessageWindow(intptr_t* pArgs)
 }
 
 // Pushes the hud back out to the screen edges once the 2D layer is wider than 4:3.
+static constexpr char slidePrefix[] = "levelshots/campaign_briefings/";
+static std::array<intptr_t, 64> slides{};
+static size_t slideCount = 0;
+static bool KnownSlide(intptr_t id)
+{
+    for (size_t i=0; i<slideCount; ++i)
+        if (slides[i] == id) return true;
+    return false;
+}
+
+// UO SP RE_StretchPic, after HUD alignment, before the render command is queued.
+// RB_SetGL2D already adds the margins. Restore the original rectangle exactly once.
+static SafetyHookMid* pSlideHook = nullptr;
+static uintptr_t slideTable=0x047AFB90;
+static void SlideDraw_Hook(SafetyHookContext& ctx)
+{
+    if (!IsWide()) return;
+    auto* args = reinterpret_cast<intptr_t*>(ctx.esp);
+    auto* rect = reinterpret_cast<float*>(args+1);
+    if (rect[3] < fScreenHeight * 0.95f || rect[2] < fScreenWidth * 0.95f) return;
+    const auto id = args[9];
+    if (id <= 0 || id >= *reinterpret_cast<const int*>(slideTable-4)) return;
+    const auto name = reinterpret_cast<const char* const*>(slideTable)[id];
+    if (!name || (_strnicmp(name, slidePrefix, sizeof(slidePrefix)-1) && !KnownSlide(id))) return;
+    static std::array<intptr_t, 64> seen{};
+    auto& last = seen[id % seen.size()];
+    if (last != id)
+    {
+        LogInfo("Briefing slide {}: x={} width={} -> 0, {} (height {})", id, rect[0], rect[2], fScreenWidth, rect[3]);
+        last = id;
+    }
+    rect[0] = 0.f;
+    rect[2] = fScreenWidth;
+}
+
 static void AdjustWide(intptr_t nCall, intptr_t* pArgs)
 {
     auto* pFloat = reinterpret_cast<float*>(pArgs);
@@ -1036,6 +1073,9 @@ static void AdjustWide(intptr_t nCall, intptr_t* pArgs)
     {
     case engine::nStretchPic:
     case engine::nRotatedPic:
+        if (!IsMultiplayer() && *reinterpret_cast<const int*>(IsUnitedOffensive()?0x04842100:0x01439260) == 4)
+            return;
+        if (nCall == engine::nStretchPic && KnownSlide(pArgs[9])) return;
         if (nHudDepth || IsFullWidth(pFloat[1], pFloat[3]))
             AdjustRect(&pFloat[1], &pFloat[3]);
         break;
@@ -1090,6 +1130,10 @@ static void AdjustArgs(intptr_t nCall, intptr_t* pArgs)
 
 static void LatchResult(intptr_t nCall, const intptr_t* pArgs, intptr_t nResult)
 {
+    if (!IsMultiplayer() && nCall == engine::nRegisterShader &&
+        nResult && pArgs[1] && slideCount < slides.size() && !KnownSlide(nResult) &&
+        !_strnicmp(reinterpret_cast<const char*>(pArgs[1]), slidePrefix, sizeof(slidePrefix)-1))
+        slides[slideCount++] = nResult;
     if (nCall == engine::nTextWidth)
     {
         nMeasuredText = pArgs[1];
@@ -1099,6 +1143,8 @@ static void LatchResult(intptr_t nCall, const intptr_t* pArgs, intptr_t nResult)
     // cgame asks for glconfig in CG_Init, ahead of anything it draws and again after a vid_restart.
     if (nCall == engine::nGetGlconfig && pArgs[1])
     {
+
+        slideCount = 0;
         const auto nConfig = static_cast<uintptr_t>(pArgs[1]);
         const auto nWidth = *reinterpret_cast<int32_t*>(nConfig + engine::nGlconfigWidth);
         const auto nHeight = *reinterpret_cast<int32_t*>(nConfig + engine::nGlconfigHeight);
@@ -1147,14 +1193,28 @@ static void RestoreLine_Hook(SafetyHookContext& ctx)
 // it covers the screen again.
 static SafetyHookMid* pBlurDrawHook = nullptr;
 
+// Keep the original capture, alpha and projection. Like CoDUO-YAP's
+// briefing-independent blur correction, add the two margins to the
+// actual rectangle, not to the captured texture coordinates.
 static void BlurDraw_Hook(SafetyHookContext& ctx)
 {
-    if (!IsWide())
+    if (!IsWide()) return;
+    auto* rect = reinterpret_cast<float*>(ctx.esp);
+    if (!IsMultiplayer())
+    {
+        if (!std::isfinite(rect[0]) || !std::isfinite(rect[2]) ||
+            !std::isfinite(fEdge) || rect[2] <= 0.f || fEdge <= 0.f) return;
+        static bool logged=false;
+        if(!logged){
+            logged=true;
+            LogInfo("Shell shock: first draw {} x {}, side margin {} px",rect[2],rect[3],fEdge);
+        }
+        rect[0] -= fEdge;
+        rect[2] += fEdge * 2.f;
         return;
-
-    auto* pArgs = reinterpret_cast<float*>(ctx.esp);
-    pArgs[0] = -fEdge;
-    pArgs[2] = fSpanWidth;
+    }
+    rect[0] = -fEdge;
+    rect[2] = fSpanWidth;
 }
 
 static void FillSides(intptr_t nShader)
@@ -1221,8 +1281,53 @@ static void InstallHooks()
     SetGL2DHook = safetyhook::create_mid(reinterpret_cast<void*>(g.nSetGL2DOrtho), SetGL2D_Hook);
     CgameSyscallHook = safetyhook::create_inline(reinterpret_cast<void*>(g.nCgameSyscall), CgameSyscall_Hook);
 
-    if (Matches(g.nBlurCheck, engine::bBlurDraw, sizeof(engine::bBlurDraw)))
+    // The branch that skips the blur goes to call+8. Never intercept
+    // the stack cleanup at call+5: the next instruction is a branch target.
+    const auto* after = reinterpret_cast<const uint8_t*>(g.nBlurDraw+5);
+    const bool uo = IsUnitedOffensive() && !IsMultiplayer();
+    constexpr uint8_t drawStart[] = {0x8B,0x0D,0xC4,0x73,0x7A,0x04,0x8B,0x81};
+    constexpr uint8_t shaderLookup[] = {0x8B,0x04,0x85,0x90,0xFB,0x7A,0x04};
+    if (uo && Matches(0x4DF240,drawStart,sizeof(drawStart)) &&
+        Matches(0x4DF240+90,shaderLookup,sizeof(shaderLookup)))
+    {
+        pSlideHook = NewMidHook(0x4DF240, SlideDraw_Hook);
+        if (*pSlideHook) LogInfo("Briefing slide correction active");
+    }
+    if (!uo && !IsMultiplayer() && Matches(g.nUiStretchPic-3,g.bUiStretchPic,sizeof(g.bUiStretchPic)))
+    {
+        // Base SP uses a different renderer table. Resolve the same UI draw call
+        // and require both its range check and indexed shader lookup to match.
+        uintptr_t slot=0;
+        std::memcpy(&slot,reinterpret_cast<void*>(g.nUiStretchPic+2),4);
+        const auto fn=slot>=0x00400000 && slot<0x02000000 ? *reinterpret_cast<const uintptr_t*>(slot) : 0;
+        if(fn>=0x00401000 && fn<0x00550000)
+        {
+            auto code=reinterpret_cast<const uint8_t*>(fn);
+            for(int i=38;i<100;i++){
+                if(code[i]!=0x3B || code[i+1]!=0x05) continue;
+                uintptr_t count=0;std::memcpy(&count,code+i+2,4);
+                if(count<0x00500000 || count>=0x02000000) continue;
+                for(int j=i+6;j<i+58;j++){
+                    if(code[j]!=0x8B || code[j+1]!=0x04 || code[j+2]!=0x85)continue;
+                    uintptr_t table=0;std::memcpy(&table,code+j+3,4);
+                    if(table!=count+4)continue;
+                    slideTable=table;
+                    pSlideHook=NewMidHook(fn,SlideDraw_Hook);
+                    if(*pSlideHook) LogInfo("Base briefing slide correction active");
+                    break;
+                }
+                if(pSlideHook)break;
+            }
+        }
+    }
+    if (Matches(g.nBlurCheck, engine::bBlurDraw, sizeof(engine::bBlurDraw)) &&
+        (!uo || (after[0]==0x83 && after[1]==0xC4 && after[3]==0x8D &&
+                 after[4]==0x46 && after[6]==0x5B)))
+    {
         pBlurDrawHook = NewMidHook(g.nBlurDraw, BlurDraw_Hook);
+        if (uo && *pBlurDrawHook) LogInfo("Shell shock: single draw correction active, native exit intact");
+        else if (!*pBlurDrawHook) LogWarn("Shell shock: draw hook unavailable");
+    }
     else
         LogWarn("Hud: shellshock blur draw not found");
 

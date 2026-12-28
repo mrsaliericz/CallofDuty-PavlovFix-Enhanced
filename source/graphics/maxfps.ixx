@@ -2,6 +2,7 @@ module;
 
 #include <common.hxx>
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 
 export module maxfps;
@@ -61,6 +62,7 @@ static int32_t DisplayRefreshRate()
 static void Resolve()
 {
     const int32_t nFps = nSetting == MAXFPS_DISPLAY ? DisplayRefreshRate() : nSetting.load();
+    LogInfo("Frame limit {} FPS",nFps);
     nPeriod = nFps > 0 ? nFreq.QuadPart / nFps : 0;
 }
 
@@ -69,15 +71,19 @@ static void WaitForDeadline()
     LARGE_INTEGER now{};
     QueryPerformanceCounter(&now);
 
-    // A stall such as a load resyncs instead of racing to catch up.
-    if (now.QuadPart - nDeadline > nPeriod)
+    // Anchor each interval to the actual start of the preceding frame.
+    // Once that frame consumes the budget there is no time left to wait.
+    if (nPeriod <= 0 || !nDeadline || now.QuadPart - nDeadline >= nPeriod)
+    {
         nDeadline = now.QuadPart;
-    nDeadline += nPeriod;
+        return;
+    }
+    const auto target = nDeadline + nPeriod;
 
     for (;;)
     {
         QueryPerformanceCounter(&now);
-        const auto nLeft = nDeadline - now.QuadPart;
+        const auto nLeft = target - now.QuadPart;
         if (nLeft <= 0)
             break;
 
@@ -91,10 +97,82 @@ static void WaitForDeadline()
         else
             YieldProcessor();
     }
+    nDeadline = now.QuadPart;
 }
 
+namespace capture {
+using namespace UOTrace;
+struct Row { double t, frame, wait, work, swap, shadow, sheen, assist, cpu, process; unsigned casters, passes; int gpu; double serverAt,drawAt,endAt,hudAt,presentMs,readMs,postMs,sunMs; unsigned models,surfaces,reads,direct; };
+static Row rows[8192];
+static int count=0, gpu=-1;
+static long long start, last, cpuStart, procStart, nextGPU;
+static void* device=nullptr;
+struct Load { unsigned gpu,memory; };
+static int (__cdecl *util)(void*,Load*)=nullptr;
+static void setupGPU(){
+    static auto dll=LoadLibraryExW(L"nvml.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if(!dll || device) return;
+    auto init=reinterpret_cast<int(__cdecl*)()>(GetProcAddress(dll,"nvmlInit_v2"));
+    auto get=reinterpret_cast<int(__cdecl*)(unsigned,void**)>(GetProcAddress(dll,"nvmlDeviceGetHandleByIndex_v2"));
+    util=reinterpret_cast<decltype(util)>(GetProcAddress(dll,"nvmlDeviceGetUtilizationRates"));
+    if(init && get && util && init()==0 && get(0,&device)!=0) device=nullptr;
+}
+static long long cpuTime(bool thread){
+    FILETIME a{},b{},k{},u{};
+    if(thread) GetThreadTimes(GetCurrentThread(),&a,&b,&k,&u);
+    else GetProcessTimes(GetCurrentProcess(),&a,&b,&k,&u);
+    return (static_cast<long long>(k.dwHighDateTime)+u.dwHighDateTime)*4294967296LL+k.dwLowDateTime+static_cast<long long>(u.dwLowDateTime);
+}
+static void beginFrame(){
+    static bool held=false;
+    const bool key=(GetAsyncKeyState(VK_F8)&0x8000)!=0;
+    DWORD pid=0;
+    if(key && !held && (GetAsyncKeyState(VK_SHIFT)&0x8000) && !active && GetWindowThreadProcessId(GetForegroundWindow(),&pid) && pid==GetCurrentProcessId()){
+        setupGPU();
+        LogInfo("Shift+F8: recording performance for 10 seconds");
+        count=0; cpuStart=cpuTime(true); procStart=cpuTime(false);
+        until=GetTickCount64()+10000; saved=false; start=last=nextGPU=clockQ(); active=true;
+    }
+    held=key;
+    if(!active) return;
+    server=first=lastDraw=hud=present=read=post=sun=0; models=surfaces=reads=direct=0;
+    swapTicks=shadowTicks=glossTicks=aiTicks=0; casters=glossPasses=0;
+    if(device && last>=nextGPU){
+        Load v{};
+        gpu=util(device,&v)==0 ? int(v.gpu) : -1;
+        nextGPU=last+nFreq.QuadPart/4;
+    }
+}
+static void finish(long long before,long long after){
+    const auto now=clockQ();
+    const double ms=1000.0/nFreq.QuadPart;
+    rows[count++]={(now-start)*ms,(now-last)*ms,(after-before)*ms,(now-after)*ms,swapTicks*ms,shadowTicks*ms,glossTicks*ms,aiTicks*ms,(cpuTime(true)-cpuStart)/10000.,(cpuTime(false)-procStart)/10000.,casters,glossPasses,gpu};
+    auto& row=rows[count-1];
+    const auto stamp=[&](long long t){return t>=after ? (t-after)*ms : -1.;};
+    row.serverAt=stamp(server); row.drawAt=stamp(first); row.endAt=stamp(lastDraw); row.hudAt=stamp(hud);
+    row.presentMs=present*ms; row.readMs=read*ms; row.postMs=post*ms; row.sunMs=sun*ms;
+    row.models=models; row.surfaces=surfaces; row.reads=reads; row.direct=direct;
+    last=now;
+    if(now-start<10*nFreq.QuadPart && count<8192) return;
+    active=false; result=1000.*count/((now-start)*ms); until=GetTickCount64()+6500;
+    SYSTEMTIME t; GetLocalTime(&t);
+    char file[128];
+    sprintf_s(file,"plugins\\UO-F8-%04u%02u%02u-%02u%02u%02u.csv",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond);
+    FILE* f=nullptr;
+    if(fopen_s(&f,file,"wb") || !f) { LogWarn("F8 CSV write failed"); return; }
+    fprintf(f,"elapsed_ms;frame_ms;limiter_ms;engine_ms;swap_ms;shadows_ms;sheen_ms;assist_ms;main_cpu_total_ms;process_cpu_total_ms;casters;sheen_passes;gpu_pct;server_end_at;first_surface_at;last_draw_at;hud_at;present_ms;read_ms;post_ms;sun_ms;models;surfaces;reads;direct\n");
+    for(int i=0;i<count;i++){
+        auto& r=rows[i];
+        fprintf(f,"%.4f;%.4f;%.4f;%.4f;%.4f;%.4f;%.4f;%.4f;%.3f;%.3f;%u;%u;%d;%.4f;%.4f;%.4f;%.4f;%.4f;%.4f;%.4f;%.4f;%u;%u;%u;%u\n",r.t,r.frame,r.wait,r.work,r.swap,r.shadow,r.sheen,r.assist,r.cpu,r.process,r.casters,r.passes,r.gpu,r.serverAt,r.drawAt,r.endAt,r.hudAt,r.presentMs,r.readMs,r.postMs,r.sunMs,r.models,r.surfaces,r.reads,r.direct);
+    }
+    saved=fclose(f)==0;
+    LogInfo("F8 performance CSV saved");
+}
+}
 static void __cdecl ComFrame_Hook()
 {
+    if(!IsMultiplayer()) capture::beginFrame();
+    const auto beforeLimit=UOTrace::active ? UOTrace::clockQ() : 0;
     if (bDirty.exchange(false))
         Resolve();
 
@@ -106,7 +184,9 @@ static void __cdecl ComFrame_Hook()
         WaitForDeadline();
     }
 
+    const auto afterLimit=UOTrace::active ? UOTrace::clockQ() : 0;
     ComFrame();
+    if(UOTrace::active) capture::finish(beforeLimit,afterLimit);
 }
 
 static void HookComFrame()

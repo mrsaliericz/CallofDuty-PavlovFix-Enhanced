@@ -1,6 +1,8 @@
 module;
 
 #include <common.hxx>
+#include "padguide.hxx"
+#include <visibleclient.hxx>
 #include <gl/GL.h>
 #include <atomic>
 #include <format>
@@ -86,18 +88,19 @@ struct Choice
 
 static constexpr Choice aOnOff[] = { { "OFF", 0 }, { "ON", 1 } };
 static constexpr Choice aHudScales[] = { { "PC", 0 }, { "CONSOLE", 1 } };
-static constexpr Choice aScalingFilters[] = { { "POINT", 0 }, { "BILINEAR", 1 } };
+static constexpr Choice aScalingFilters[] = { { "POINT", 0 }, { "BILINEAR", 1 }, { "LANCZOS 2", 2 } };
 static constexpr Choice aAmbientOcclusion[] = { { "OFF", 0 }, { "SSAO", 1 } };
 static constexpr Choice aAntiAliasing[] = { { "OFF", 0 }, { "2X MSAA", 2 }, { "4X MSAA", 4 }, { "8X MSAA", 8 } };
 static constexpr Choice aAnisotropic[] = { { "OFF", 0 }, { "2X", 2 }, { "4X", 4 }, { "8X", 8 }, { "16X", 16 } };
 static constexpr Choice aDrawDistances[] = { { "1X (DEFAULT)", 1 }, { "2X", 2 }, { "4X", 4 }, { "6X", 6 }, { "8X", 8 } };
 static constexpr Choice aStickLayouts[] = { { "DEFAULT", 0 }, { "SOUTHPAW", 1 } };
+static constexpr Choice promptStyles[]={{"DUALSENSE",0},{"XBOX",1}};
 static constexpr Choice aButtonLayouts[] = { { "DEFAULT", 0 }, { "SWAPPED", 1 } };
 
 // The ini keeps 1 for the refresh rate and 0 for unlocked.
 static constexpr Choice aMaxFrameRates[] =
 {
-    { "30", 30 }, { "60", 60 }, { "75", 75 }, { "90", 90 }, { "100", 100 }, { "120", 120 }, { "144", 144 }, { "165", 165 },
+    { "30", 30 }, { "60", 60 }, { "75", 75 }, { "90", 90 }, { "100", 100 }, { "117", 117 }, { "120", 120 }, { "144", 144 }, { "165", 165 },
     { "240", 240 }, { "360", 360 }, { "REFRESH RATE", 1 }, { "UNLIMITED", 0 },
 };
 
@@ -205,6 +208,8 @@ static const Row aControllerRows[] =
     { .eKind = Kind::Heading, .szLabel = "GENERAL" },
     { .eKind = Kind::Choices, .szLabel = "STICK LAYOUT", .ini = { "Controller", "StickLayout" },
       .ePref = PREF_STICKLAYOUT, .fDefault = 0, .aChoices = aStickLayouts },
+    { .eKind = Kind::Choices, .szLabel = "BUTTON ICONS", .ini = { "Controller", "ButtonIcons" },
+      .ePref = PREF_PADICONS, .fDefault = 0, .aChoices = promptStyles },
     { .eKind = Kind::Choices, .szLabel = "BUTTON LAYOUT", .ini = { "Controller", "ButtonLayout" },
       .ePref = PREF_BUTTONLAYOUT, .fDefault = 0, .aChoices = aButtonLayouts },
     { .eKind = Kind::Range, .szLabel = "SENSITIVITY", .ini = { "Controller", "LookSensitivity" },
@@ -645,17 +650,75 @@ static void DrawDebug()
     }
 }
 
+static constexpr Choice hdrModes[]={{"OFF",0},{"ON",1},{"FOLLOW WINDOWS",2}};
+static const Row hdrRows[]={
+    {.eKind=Kind::Choices,.szLabel="HDR",.ini={"Display","HDRMode"},.ePref=PREF_HDRMODE,.fDefault=2,.aChoices=hdrModes},
+    {.eKind=Kind::Range,.szLabel="Paper white",.ini={"Display","HDRWhite"},.ePref=PREF_HDRWHITE,.fDefault=160,.range={80,350,1,1,false}},
+    {.eKind=Kind::Range,.szLabel="Peak brightness",.ini={"Display","HDRPeak"},.ePref=PREF_HDRPEAK,.range={250,4000,1,1,false}}
+};
+
+static void HdrSlider(const Row& row,std::atomic<int>& value,int maximum)
+{
+    int n=value.load();
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x*.59f);
+    if(ImGui::SliderInt(row.szLabel,&n,row.range.nMin,maximum,"%d nits",ImGuiSliderFlags_AlwaysClamp))
+        value=n;
+    if(ImGui::IsItemDeactivatedAfterEdit())
+        SaveIniValues({{IniName(row),std::to_string(value.load())}});
+}
+
+static void DrawHdr()
+{
+    const int detected=HdrCalibration::detected.load();
+    const int automatic=detected>=250 && detected<=4000 ? detected : 400;
+    Section("OUTPUT");
+    {
+        const auto& row=hdrRows[0];
+        if(const auto step=OptionRow(row.szLabel,RowText(row).c_str())) StepRow(row,step);
+    }
+    if(HdrCalibration::status<0)
+        ImGui::TextWrapped("Windows HDR could not be changed. Check Windows display settings.");
+    else if(!HdrCalibration::mode) ImGui::TextUnformatted("HDR off.");
+    else if(HdrCalibration::active)
+        ImGui::Text("scRGB active    |    Display peak %d nits",detected);
+    else ImGui::TextWrapped("For HDR, enable internal resolution and disable SMAA.");
+    if(!HdrCalibration::mode) return;
+    Section("CALIBRATION");
+    HdrSlider(hdrRows[1],HdrCalibration::white,350);
+    bool automaticPeak=HdrCalibration::peak.load()==0;
+    if(ImGui::Checkbox("Use display peak",&automaticPeak))
+        SaveIniValues({{"Display/HDRPeak",std::to_string(automaticPeak?0:automatic)}});
+    if(!automaticPeak) HdrSlider(hdrRows[2],HdrCalibration::peak,(std::max)({1000,automatic,HdrCalibration::peak.load()}));
+    else ImGui::Text("Peak brightness   %d nits",automatic);
+    ImGui::Spacing();
+    ImGui::TextWrapped("Left strip: keep the cross visible. Set the middle white to a comfortable level. Compare the dark steps below.");
+    ImGui::Spacing();
+
+}
+
+#include "padguide_draw.hxx"
+
+static void ControllerPage(){
+    if(ActionRow("VIEW CONTROLS")){
+        guideFlags=8 | PavlovFixSettings.GetInt(PREF_PADICONS)
+            | (PavlovFixSettings.GetInt(PREF_STICKLAYOUT)<<1)
+            | (PavlovFixSettings.GetInt(PREF_BUTTONLAYOUT)<<2);
+        guideFromMenu=false;
+    }
+    DrawRows(Page{"CONTROLLER",aControllerRows});
+}
 static const Page aPages[] =
 {
     { "SETTINGS", SettingsRows() },
-    { "CONTROLLER", aControllerRows },
+    { "CONTROLLER", aControllerRows, ControllerPage },
+    { "HDR", hdrRows, DrawHdr },
     { "DEBUG", {}, DrawDebug },
 };
 
 // Debug is last and hidden.
 static int32_t PageCount()
 {
-    return static_cast<int32_t>(std::size(aPages)) - 1;
+    return static_cast<int32_t>(std::size(aPages)) - (!IsMultiplayer() ? 1 : 2);
 }
 
 static void DrawTitle()
@@ -741,7 +804,7 @@ static void DrawPanel()
     const auto* pViewport = ImGui::GetMainViewport();
     const auto fEm = ImGui::GetFontSize();
     ImGui::SetNextWindowPos(pViewport->GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(fEm * 50, fEm * 32), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(fEm * (guideFlags?63.2f:50.f), fEm * 32), ImGuiCond_Always);
 
     for (const auto& [col, color] : PanelColors)
         ImGui::PushStyleColor(col, color);
@@ -755,6 +818,8 @@ static void DrawPanel()
                                       | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar;
     if (ImGui::Begin("##pavlovfix", nullptr, nFlags))
     {
+        if(guideFlags) DrawPadGuide();
+        else {
         DrawTitle();
         DrawTabs();
         const auto fFooter = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetFrameHeightWithSpacing() + fEm;
@@ -765,6 +830,7 @@ static void DrawPanel()
             DrawRows(aPages[nPage]);
         ImGui::EndChild();
         DrawFooter(fEm);
+        }
     }
     ImGui::End();
 
@@ -821,7 +887,9 @@ static void BuildFrame(HWND hWnd)
     DrawPanel();
 
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))
-        bOpen = false;
+    {
+        if(guideFlags)CloseGuide();else bOpen=false;
+    }
 
     ImGui::Render();
 }
@@ -838,9 +906,15 @@ static void DrawToWindow()
     glPopClientAttrib();
 }
 
+static int targetW=0,targetH=0;
 static void Present()
 {
+    HdrCalibration::panel=false;
     UpdateToggle();
+    if(!bOpen){guideFlags=0;guideFromMenu=false;}
+    if(const int flags=PadGuide::request.exchange(0)){
+        bOpen=true;bCentreMouse=true;guideFromMenu=true;guideFlags=flags;
+    }
     UpdateInputBlock();
     if (!bOpen)
         return;
@@ -851,8 +925,10 @@ static void Present()
         return;
 
     nWindowW = rc.right;
-    nWindowH = rc.bottom;
+    nWindowH = VisibleClientHeight(WindowFromDC(wglGetCurrentDC()),rc);
+    ImGui::GetIO().DisplayFramebufferScale=targetW ? ImVec2(float(targetW)/nWindowW,float(targetH)/nWindowH) : ImVec2(1.f,1.f);
     BuildFrame(hWnd);
+    HdrCalibration::panel=bOpen && aPages[nPage].pDraw==DrawHdr;
     DrawToWindow();
 }
 
@@ -861,6 +937,13 @@ class SettingsPanel
 public:
     SettingsPanel()
     {
-        PavlovFix::onPresentEvent() += Present;
+        HdrCalibration::draw=[](int width,int height){
+            targetW=width;targetH=height;
+            Present();
+        };
+        PavlovFix::onPresentEvent() += [](){
+            if(!targetW) Present();
+            targetW=targetH=0;
+        };
     }
 } SettingsPanel;
