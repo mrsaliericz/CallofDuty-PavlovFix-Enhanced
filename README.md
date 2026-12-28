@@ -6,7 +6,7 @@ This source preview focuses on the **Call of Duty and United Offensive single-pl
 
 ## What changes in the campaigns
 
-- **HDR** — The game renders in OpenGL. The mod passes the frame to Direct3D 11 and presents it in floating-point scRGB through DirectComposition. Adjust paper white from 80 to 350 nits. This path works independently of RTX HDR.
+- **HDR** — The game renders in OpenGL. The mod passes the frame to Direct3D 11 and presents it in floating-point scRGB through DirectComposition. The HDR shader uses **gamma 2.2** to convert the game image to linear light before scRGB output, preserving the intended brightness and detail in dark areas. We tested HDR extensively on an OLED monitor, and the results looked excellent, especially in dark scenes. Adjust paper white from 80 to 350 nits. This path works independently of RTX HDR.
 - **Supersampling** — Render above the desktop resolution and downsample with a two-pass Lanczos filter. At 150%, a 2560 × 1440 desktop uses a 3840 × 2160 internal frame. The borderless window stays at desktop size for variable refresh displays.
 - **Campaign visuals** — Preserve 4∶3 briefing slides, correct widescreen shell shock and restore the sun and moon when fog is enabled.
 - **Controller prompts** — Choose DualSense or Xbox icons and open View Controls in the mod settings. The font tool centers each icon between the surrounding brackets.
