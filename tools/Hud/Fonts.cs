@@ -36,7 +36,7 @@ static Bitmap render(string k,byte[] dat,FontFamily family){
 static void LoadFonts(){
  using(var z=ZipFile.OpenRead(Path.Combine(game,"main/pak5.pk3")))
  using(var family=new FontFamily("Georgia"))
- foreach(int n in new[]{30,32}){
+ foreach(int n in new[]{24,30,32}){
  var data=get(z,"fonts/fontImage_"+n+".dat");
  foreach(var e in z.Entries)if(e.FullName.EndsWith("_"+n+".dds")&&e.FullName.StartsWith("fonts/"))
  hd["main/"+e.FullName]=render(e.FullName,data,family);

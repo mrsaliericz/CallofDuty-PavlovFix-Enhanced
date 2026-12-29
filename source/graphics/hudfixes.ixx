@@ -1041,6 +1041,7 @@ static void ConsoleMessageWindow(intptr_t* pArgs)
 static constexpr char slidePrefix[] = "levelshots/campaign_briefings/";
 static std::array<intptr_t, 64> slides{};
 static size_t slideCount = 0;
+static bool captionChecked = false, briefingCaptions = false;
 static bool KnownSlide(intptr_t id)
 {
     for (size_t i=0; i<slideCount; ++i)
@@ -1132,6 +1133,25 @@ static void AdjustArgs(intptr_t nCall, intptr_t* pArgs)
         pArgs[2] = nConsoleSubtitleY;
     }
 
+    // Slides are registered per CG_Init. The server map name can still be
+    // unavailable during loading, so recheck when the first slide arrives.
+    if (nCall == engine::nSubtitleWindow && !IsMultiplayer() && !IsUnitedOffensive())
+    {
+        if (!captionChecked || (!briefingCaptions && slideCount))
+        {
+            const auto map = GetModuleHandleW(GameDll()) ? GameCvarText("mapname") : std::string{};
+            briefingCaptions = slideCount != 0;
+            for (const char* briefing : {"us_intro", "us_mid", "uk_6ab", "uk_sas", "ru_stalingrad", "allied_start"})
+                if (!_stricmp(map.c_str(), briefing))
+                    briefingCaptions = true;
+            captionChecked = true;
+            LogInfo("Caption window: map={} slides={} y={} -> {}", map, slideCount,
+                pArgs[2], briefingCaptions ? 439 : pArgs[2]);
+        }
+        if (briefingCaptions)
+            pArgs[2] = 439; // 480-unit canvas, skip prompt baseline at 470
+    }
+
     if (bConsoleHud && bHudElements && nCall == engine::nDrawText)
         reinterpret_cast<float*>(pArgs)[2] -= fConsoleElementRaise;
 }
@@ -1153,6 +1173,7 @@ static void LatchResult(intptr_t nCall, const intptr_t* pArgs, intptr_t nResult)
     {
 
         slideCount = 0;
+        captionChecked = briefingCaptions = false;
         const auto nConfig = static_cast<uintptr_t>(pArgs[1]);
         const auto nWidth = *reinterpret_cast<int32_t*>(nConfig + engine::nGlconfigWidth);
         const auto nHeight = *reinterpret_cast<int32_t*>(nConfig + engine::nGlconfigHeight);

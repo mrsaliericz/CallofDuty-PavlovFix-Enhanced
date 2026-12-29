@@ -1,38 +1,65 @@
-# PavlovFix – HDR & Controller Edition
+# Call of Duty · Pavlov Fix Enhanced
 
-An unofficial fork of [Call of Duty Pavlov Fix by TGP482](https://github.com/TGP482/CallofDuty-PavlovFix). TGP482 created the mod and its foundation, including controller support, widescreen fixes and the in-game settings menu. For the original releases and support, visit [the upstream project](https://github.com/TGP482/CallofDuty-PavlovFix/releases).
+**Call of Duty (2003) + United Offensive**  ·  Windows  ·  Single-player campaigns
 
-This edition focuses on the **Call of Duty and United Offensive single-player campaigns** on Windows. The changes here were developed by mrsaliericz with AI assistance. Please report issues specific to this edition here.
+[**Download the Windows ZIP**](https://github.com/mrsaliericz/CallofDuty-PavlovFix-Enhanced/releases/latest)   ·   [Installation](#installation)   ·   [Feature comparison](#feature-comparison)   ·   [Controls](#dualsense-and-xbox-controls)   ·   [Report an issue](https://github.com/mrsaliericz/CallofDuty-PavlovFix-Enhanced/issues)
 
-### New in 1.1.0
+Play both campaigns on a modern display with adjustable HDR, a sharper HUD and DualSense or Xbox controls. One download covers both games. Press **F10** in game to customize your setup.
 
-- **Optional 4K HUD.** Sharper compass markings, objective stars and pulses, stance indicators, health and ammo displays, interaction prompts, stopwatch, crosshair, mission checkboxes, cursor, scrollbars and sliders. Weapon and equipment silhouettes use a consistent outline. Large Latin lettering is rendered from Georgia outlines at installation time.
+Enhanced is an independent fork by **mrsaliericz**, developed with AI assistance. **TGP482** created [the original Pavlov Fix](https://github.com/TGP482/CallofDuty-PavlovFix), including its widescreen support, controller integration and settings panel.
+
+## Installation
+
+1. Close both games. Back up any existing `winmm.dll` and `plugins` folder, especially if you use other mods.
+2. **Extract the contents of the [release ZIP](https://github.com/mrsaliericz/CallofDuty-PavlovFix-Enhanced/releases/latest) beside `CoDSP.exe`.** The extracted `winmm.dll` and `PavlovSetup.exe` should sit next to the game executable.
+3. Launch either single-player campaign normally. The first launch prepares controller icons, briefing subtitles and the 4K HUD from your installed game and Windows fonts. Leave the progress window open for a few minutes. The game continues automatically.
+
+> [!TIP]
+> Use **Graphics → 4K HUD** to switch back to the original interface, then restart the game. For unassisted hip fire, choose **Controller → Aim Assist → ADS only**. Enable subtitles in the sound settings for briefing narration.
+
+## Feature comparison
+
+The middle column lists features from [TGP482’s original release](README.upstream.md). The **Enhanced** column highlights additions and changes in this fork.
+
+| Area | Original Pavlov Fix · TGP482 | **Enhanced · this fork** |
+| --- | --- | --- |
+| Display | Modern resolutions, widescreen HUD and menus, high-DPI fixes, internal resolution and scaling filters | **Lanczos 2** downsampling, borderless screen fitting and corrected widescreen briefing slides |
+| Lighting | Brightness fixes, Xbox 360 gamma, item and objective glow | **HDR output** with paper white and peak brightness controls, calibration preview and Windows HDR switching |
+| Image quality | MSAA, SMAA, anisotropic filtering, gameplay and weapon FOV controls | HDR-aware SMAA settings, optimized frame buffers and a 150% render resolution option for supersampling |
+| HUD | PC and console layouts, crosshair scaling and hit indicators | **Optional 4K HUD**, sharper type, redrawn instruments and icons, right-aligned weapon selection |
+| Input | Raw mouse input, side buttons, SDL3 controllers, remapping, vibration and aim assist | **DualSense and Xbox prompts**, live control diagram, ADS-only assistance, touchpad fire mode, quick grenades and revised vehicle controls |
+| Campaigns | Mission select, achievements, focus-loss pause and intro skipping | **Briefing subtitles** for six CoD sequences, fog and shell shock fixes, UO sprint and Bomber HUD refinements |
+| Performance | FPS limit, FPS counter and fullscreen fixes | Frame pacing changes, 117 FPS cap and HDR presentation improvements |
+| Compatibility | EAX options, intro playback fixes, high-resolution screenshots and Alt+Tab fixes | Clean video margins and **experimental AMD water** for the stock campaigns |
+
+## New in 1.2.0
+
+- **One ZIP.** The game prepares local assets on first launch. Existing preferences are preserved.
+- **HUD detail.** Redrawn Flak and tank shell, friendly soldier and arrows, refined stopwatch and sharper mission-end buttons.
+- **Briefings and movies.** Lower captions in original CoD briefings and clean side margins during widescreen video playback.
+- **Experimental AMD water.** A dedicated shader uses the original wave, tint and reflection textures on AMD drivers missing `GL_ATI_fragment_shader`. It targets the stock single-player materials. Tested in a standalone OpenGL scene on NVIDIA. **AMD hardware and in-game water remain unverified.** To opt out, create an empty `plugins/AMDWater.off` file and restart.
+
+<details>
+<summary>Updating, troubleshooting and uninstalling</summary>
+
+- **Update** by extracting the new ZIP over the old edition with the games closed. The first launch rebuilds local assets. The previous separate installers are no longer required.
+- **Setup** needs write access to the game folder and .NET Framework 4.8. If it fails, close both games, run `PavlovSetup.exe` manually and check `plugins/Enhanced-setup.log`. Repeat setup after changing languages. Keep generated PK3 files local.
+- **Captions** require a single supported game localization with matching subtitle keys. The Stalingrad sequence uses four timed captions only for a matching script and recording. UO already includes its own briefing captions.
+- **HDR** requires an HDR display and WGL_NV_DX_interop. The AMD water feature works independently of HDR. Enabling HDR can change Windows display settings.
+- **Uninstall** by removing the files from the release ZIP, `plugins/Enhanced-*.done` and `plugins/Enhanced-setup.log`. Remove only the generated `zzz_DualSense.pk3`, `zzz_PavlovHUD4K.pk3`, `zzz_PavlovMeters4K.pk3` and `zzz_PavlovDetails4K.pk3` (including disabled `.off` variants) from `main` and `uo`, and `main/zzz_PavlovBriefings.pk3`. Restore your backup.
+
+</details>
+
+## Enhanced features
+
+### HUD and controls
+
+- **Optional 4K HUD.** Sharper compass markings, objective stars and pulses, stance indicators, health and ammo displays, interaction prompts, stopwatch, crosshair, mission checkboxes, cursor, scrollbars and sliders. Weapon and equipment silhouettes use a consistent outline. Large Latin lettering is rendered from Georgia outlines during local setup.
 - **United Offensive.** The Bomber instrument has a redrawn dial, eight independently highlighted aircraft sections and a sharper kill counter.
 - **Widescreen.** Weapon icons and slot numbers now move together to the right edge on the PC HUD. The original 4:3 layout stays in place.
 - **Aim Assist.** Choose Off, On or ADS only under Controller. ADS only leaves hip fire unassisted until the sights are raised. Mounted guns keep their separate L2 / LT correction. Existing settings are preserved.
 - **DualSense.** Click the touchpad to change fire mode on supported weapons. The control diagram shows sprint only in United Offensive.
 - **HDR.** SMAA is disabled when HDR is enabled or set to Follow Windows. For smoother edges, try Display → Render Resolution → 150% if your GPU has headroom.
-
-## Download and install
-
-**[Download the latest Windows build](https://github.com/mrsaliericz/CallofDuty-PavlovFix-HDR-Controller/releases/latest)**
-
-1. Close the game. Back up any existing mod files, especially `winmm.dll` and the `plugins` folder. If another mod uses that DLL, check compatibility before replacing it.
-2. Extract the release ZIP beside `CoDSP.exe`. Use the same folder for United Offensive. Existing settings are preserved.
-3. For controller icons, run `InstallIcons.exe` once after extraction. It reads your own `main/pak5.pk3` and creates `zzz_DualSense.pk3` in `main` and, if installed, `uo`. Both icon sets are included. Run it again if you install the expansion later.
-4. For briefing subtitles in the original Call of Duty, run `InstallBriefings.exe` and enable subtitles in the game. It reads your installed voice and language files and creates `main/zzz_PavlovBriefings.pk3`. It requires a single game localization with matching subtitle keys. The Stalingrad sequence uses four timed captions only when the recording and script match the tested version. Other recordings retain their original timing. United Offensive already includes briefing subtitles.
-5. For the optional **4K HUD**, close both games and run `InstallHUD.exe` in the game folder. Allow a few minutes and keep the window open until it finishes. It builds three local archives per installed campaign using your game files and Windows fonts. Run it again after installing UO. Use **Graphics → 4K HUD** to switch between the new and original HUD, then fully restart the game. The game needs write access to its folders. Keep the generated archives local.
-6. Launch a campaign and press **F10**. For HDR, use an HDR display, turn off SMAA and set internal resolution to 150%. Enabling HDR can also switch Windows HDR. The graphics driver must support WGL_NV_DX_interop.
-
-**Updating from 1.0.1?** Extract the ZIP over the previous version with both games closed. Run `InstallHUD.exe` if you want the new HUD. Existing controller icons and briefing subtitles can stay in place.
-
-**Updating from 1.0.0?** Extract the new ZIP over the previous version and rerun `InstallIcons.exe` for the Share icon. Run `InstallBriefings.exe` for the new subtitles. After changing game languages, remove `main/zzz_PavlovBriefings.pk3` and regenerate it.
-
-To uninstall, delete only the generated `zzz_PavlovHUD4K.pk3`, `zzz_PavlovMeters4K.pk3` and `zzz_PavlovDetails4K.pk3` files (including any `.off` variants) from `main` and `uo`. Then remove the files listed in the ZIP, the generated icon archives and `main/zzz_PavlovBriefings.pk3`, then restore your backup. Keep the original game archives.
-
-## What's new compared with the original PavlovFix
-
-These changes build on [TGP482's PavlovFix at f156af1](https://github.com/TGP482/CallofDuty-PavlovFix/tree/f156af1bc27e80e1149c724f690d90b5a5172a8a). The original already includes controller support, widescreen fixes, internal resolution scaling and the F10 settings panel.
 
 ### HDR and picture quality
 
@@ -71,7 +98,7 @@ These are the default bindings. The first button name is for DualSense and the s
 - **L1 or R1 / LB or RB** selects and throws the equipped grenade type. Tap to throw or hold and release to control the timing. Switching weapons, firing or opening the menu cancels a pending throw. Triangle / Y still switches weapons.
 - **L2 / LT on a mounted machine gun** makes one smooth aim correction toward a visible target. Hold the trigger to stay in control without snapping between enemies. Release and press again to reacquire.
 - **Tank missions** use separate thresholds for throttle and steering so slight sideways stick movement is less likely to cause weaving. Turret control stays independent. Aim assist and quick grenades are disabled on the three supported tank maps.
-- **Button Icons** switches between DualSense and Xbox prompts independently of the physical layout. The mission objectives prompt now shows the DualSense Share icon. Icons align with the surrounding text at six font sizes. The included installer builds both sets from local game fonts.
+- **Button Icons** switches between DualSense and Xbox prompts independently of the physical layout. The mission objectives prompt now shows the DualSense Share icon. Icons align with the surrounding text at six font sizes. The first-launch helper builds both sets from local game fonts.
 - **Controller → View Controls** opens an interactive diagram in the game menu or F10 panel. It highlights pressed buttons and reflects the selected layout, Southpaw mode and campaign.
 
 ### Keyboard shortcuts
@@ -88,23 +115,10 @@ cl /nologo /std:c++20 /EHsc /O2 /MT tools\WindowsHDR.cpp opengl32.lib user32.lib
 ```
 
 3. Put `WindowsHDR.exe` next to `CODPavlovFix.asi` in the game's `plugins` directory. Create an empty `plugins/UO-HDR.enabled` file for either campaign. Start with SMAA off and internal resolution at 150%. The HDR path requires a compatible display and WGL_NV_DX_interop. Changing HDR can also switch the Windows display mode.
-4. To rebuild the installers, compile `tools/InstallIcons.cs` and `tools/InstallBriefings.cs` separately with the .NET Framework C# compiler and reference `System.IO.Compression.dll` and `System.IO.Compression.FileSystem.dll`. The icon installer reads `PavlovIcons/dsense.tga` and `PavlovIcons/xbpad.tga` from the ZIP. These textures can also be extracted from the archive generated below.
-5. To generate the optional prompts, run the following in PowerShell from the repository root with Python 3 installed. Replace the example path with your local archive. Use an empty output folder for each run.
+4. Build the first-launch helper in PowerShell from the repository root. Place it beside the game executable with the release's `PavlovIcons` directory and the bundled Ultimate ASI Loader.
 
 ```powershell
-New-Item -ItemType Directory local-icons
-Set-Location local-icons
-& ../tools/icons.ps1
-& ../tools/xbpad.ps1
-python ../tools/packpads.py "C:\Games\Call of Duty\Main\pak5.pk3"
-```
-
-Copy the generated `zzz_DualSense.pk3` into `Main` for CoD or `uo` for United Offensive. It contains both icon sets. Keep this archive local because it incorporates game font data.
-
-Build the optional HUD installer from the repository root in PowerShell with .NET Framework 4.8:
-
-```powershell
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /out:InstallHUD.exe /optimize+ /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Get-ChildItem tools/Hud/*.cs).FullName
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /out:PavlovSetup.exe /main:PavlovSetup /optimize+ /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Get-ChildItem tools/Hud/*.cs).FullName tools/InstallIcons.cs tools/InstallBriefings.cs tools/PavlovSetup.cs
 ```
 
 ## Known limitations
@@ -114,4 +128,4 @@ Performance and variable refresh behavior depend on the driver and display. Mult
 ## Credits and provenance
 
 - [TGP482 and upstream contributors](https://github.com/TGP482/CallofDuty-PavlovFix/tree/f156af1bc27e80e1149c724f690d90b5a5172a8a) — original mod, preserved history and [MIT license](LICENSE). See also [third-party notices](THIRD_PARTY.md).
-- [Clippy95's CoDUO-YAP](https://github.com/Clippy95/CoDUO-YAP) — technical reference for the fog and widescreen blur fixes. That project has its own GPL-3.0 license.
+- [Clippy95's CoDUO-YAP](https://github.com/Clippy95/CoDUO-YAP) — technical reference for fog, widescreen blur and AMD water compatibility. That project has its own GPL-3.0 license.

@@ -3,11 +3,14 @@
 #include <mutex>
 #include <string>
 #include "includes/hudpacks.hxx"
+#include "includes/enhancedsetup.hxx"
 
 import common;
 import settings;
 
-static void Init()
+static std::once_flag flag;
+
+static void Init(bool prepare)
 {
     PavlovFixSettings.ReadIniSettings();
     if (!IsMultiplayer()) {
@@ -16,6 +19,7 @@ static void Init()
         if (n && n < MAX_PATH) {
             std::wstring path(exe);
             path.resize(path.find_last_of(L"\\/") + 1);
+            if (prepare && !path.empty()) PrepareEnhanced(path);
             if (!path.empty()) SetHudPacks(path, PavlovFixSettings.GetInt(PREF_HUD4K) != 0);
         }
     }
@@ -25,15 +29,14 @@ static void Init()
 
 extern "C" void __declspec(dllexport) InitializeASI()
 {
-    static std::once_flag flag;
-    std::call_once(flag, Init);
+    std::call_once(flag, Init, true);
 }
 
 BOOL APIENTRY DllMain(HMODULE, DWORD reason, LPVOID)
 {
     // UAL calls InitializeASI itself, other loaders do not.
     if (reason == DLL_PROCESS_ATTACH && !IsUALPresent())
-        InitializeASI();
+        std::call_once(flag, Init, false);
 
     if (reason == DLL_PROCESS_DETACH)
         PavlovFix::onShutdownEvent().executeAll();

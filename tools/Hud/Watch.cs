@@ -39,7 +39,15 @@ static Bitmap clock(){
  }
  using(var g=Graphics.FromImage(art)){
  g.SmoothingMode=SmoothingMode.AntiAlias;g.PixelOffsetMode=PixelOffsetMode.Half;g.ScaleTransform(scale,scale);
- var state=g.Save();g.TranslateTransform(64,64);g.RotateTransform(39);brass(g,-1.7f,-58,3.4f,5.8f,true);brass(g,-3,-61,6,7.8f,true);g.Restore(state);
+ var state=g.Save();
+ g.TranslateTransform(64,64);g.RotateTransform(39);
+ // Short stem and domed pusher, distinct from the straight brass hand.
+ brass(g,-1.55f,-56.6f,3.1f,4.35f,true);
+ ellipse(g,hex("371619"),0,-56.7f,3.1f,2.85f);
+ ellipse(g,hex("86441E"),0,-56.85f,2.67f,2.49f);
+ ellipse(g,hex("C87E34"),.37f,-57.42f,2.03f,1.76f);
+ ellipse(g,hex("FBD690"),.89f,-58.06f,.89f,.68f);
+ g.Restore(state);
  brass(g,61.5f,3,8.2f,8.7f,false);brass(g,58.4f,.42f,14.4f,4.2f,false);
  line(g,Color.FromArgb(121,242,196,217),.5f,59.6f,.95f,71,.95f);
  rim(g,Color.FromArgb(160,27,6,17),52.76f,.86f);rim(g,Color.FromArgb(104,239,169,159),50.8f,.55f);

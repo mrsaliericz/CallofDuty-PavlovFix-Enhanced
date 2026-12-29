@@ -112,7 +112,8 @@ class InstallBriefings {
         }
     }
 
-    static int Main() {
+    static int Main() { return Generate(false); }
+    internal static int Generate(bool automatic) {
         Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
         string temp=Path.Combine("main",Guid.NewGuid().ToString()+".tmp");
         try {
@@ -161,7 +162,7 @@ class InstallBriefings {
             return 1;
         } finally {
             if (File.Exists(temp)) File.Delete(temp);
-            if (!Console.IsInputRedirected) { Console.WriteLine("Press Enter to close."); Console.ReadLine(); }
+            if (!automatic && !Console.IsInputRedirected) { Console.WriteLine("Press Enter to close."); Console.ReadLine(); }
         }
     }
 }

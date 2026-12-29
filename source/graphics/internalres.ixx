@@ -19,6 +19,9 @@ import settings;
 import logging;
 import smaa;
 
+#include "amdwater.hxx"
+#include "amdwater_impl.hxx"
+
 // Everything the engine draws is sized from glConfig, so the internal size goes in there once the
 // real window exists: the 3D pass, the 2D layer and the scissor rects all follow it. The frame then
 // lands in a framebuffer object of that size and GLimp_EndFrame scales it out into the window.
@@ -634,6 +637,7 @@ static int32_t Setup(int32_t nResult, int32_t nWidth, int32_t nHeight)
     Destroy();
     fullscreenOwner=nullptr;
     hContext = wglGetCurrentContext();
+    if (nResult == 1 && hContext) RadeonWater::SetupWater();
 
     const auto nX = nWantX.load();
     const auto nY = nWantY.load();
@@ -733,6 +737,30 @@ __declspec(naked) static int32_t __cdecl CreateWindowUO_Hook()
     }
 }
 
+// StretchRaw only overwrites the centred movie. Clear stale cursor fragments
+// in the persistent framebuffer before the scaling filter samples the margins.
+static void ClearMovieMargins()
+{
+    if (IsMultiplayer()) return;
+    const uintptr_t clientState = IsUnitedOffensive() ? 0x04842100 : 0x01439260;
+    if (*reinterpret_cast<const int*>(clientState) != 3) return;
+
+    const int width = bActive ? nRenderX : *reinterpret_cast<int*>(g.nVidWidth);
+    const int height = bActive ? nRenderY : *reinterpret_cast<int*>(g.nVidHeight);
+    const int margin = (3 * width - 4 * height) / 6;
+    if (height <= 0 || margin <= 0) return;
+
+    glPushAttrib(GL_SCISSOR_BIT | GL_COLOR_BUFFER_BIT);
+    glEnable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glClearColor(0, 0, 0, 1);
+    glScissor(0, 0, margin, height);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glScissor(width - margin, 0, margin, height);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glPopAttrib();
+}
+
 static void __cdecl EndFrame_Hook()
 {
     // The gamma pass and the hud fixes run inside SwapBuffers against the window, so the frame is
@@ -740,6 +768,7 @@ static void __cdecl EndFrame_Hook()
     if (bActive && hContext != wglGetCurrentContext())
         Destroy();
 
+    ClearMovieMargins();
     if (!bActive)
         ApplySmaa(0, *reinterpret_cast<int32_t*>(g.nVidWidth), *reinterpret_cast<int32_t*>(g.nVidHeight));
 

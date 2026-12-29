@@ -82,6 +82,8 @@ static void draw(Graphics g,string k,Bitmap b){
 static void Build(){
  foreach(var item in src){
  string k=item.Key;Bitmap b=item.Value;
+ if(k.EndsWith("@fire_ready_shell.tga")){hd[k]=ReadyShell();continue;}
+ if(k.EndsWith("/friendlyfire.dds")){hd[k]=FriendlyFire();continue;}
  if(k.Contains("checkbox_")){hd[k]=Check(k);continue;}
  if(k.Contains("hudadd@") && !k.Contains("clock")){hd[k]=Aircraft(k);continue;}
  if(k.Contains("hudadd@")||k.Contains("/scrollbar")||k.Contains("/slider")||k.Contains("m_bomber_hud-icon")){hd[k]=Make(k,b??new Bitmap(256,256));continue;}

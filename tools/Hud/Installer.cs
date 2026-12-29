@@ -7,7 +7,7 @@ class Installer {
  foreach(var name in new[]{"CoDSP","CoDUOSP","CoDMP","CoDUOMP"})
  if(Process.GetProcessesByName(name).Length>0)throw new IOException("Close Call of Duty before installing.");
  }
- static int Main(string[] args){
+ internal static int Main(string[] args){
  string temp=Path.Combine(Path.GetTempPath(),"PavlovHUD-"+Guid.NewGuid());
  try{
  bool test=args.Length==2 && args[0]=="--preview";
