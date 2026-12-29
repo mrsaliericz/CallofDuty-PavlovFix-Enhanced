@@ -381,6 +381,7 @@ export struct PadState
     uint16_t nButtons;
     float fLeftX, fLeftY, fRightX, fRightY;
     bool bConnected;
+    bool touchClick;
 };
 
 static std::mutex mutexPad;
@@ -568,6 +569,8 @@ static PadState ReadPad()
         return state;
 
     state.bConnected = true;
+    state.touchClick = SDL_GetGamepadType(pReadPad) == SDL_GAMEPAD_TYPE_PS5 &&
+                       SDL_GetGamepadButton(pReadPad, SDL_GAMEPAD_BUTTON_TOUCHPAD);
 
     const auto nLeftX = SDL_GetGamepadAxis(pReadPad, SDL_GAMEPAD_AXIS_LEFTX);
     const auto nLeftY = StickUp(SDL_GetGamepadAxis(pReadPad, SDL_GAMEPAD_AXIS_LEFTY));
@@ -1776,6 +1779,9 @@ static void __cdecl InFrame_Hook()
         state = padShared;
     }
 
+    static bool touchHeld = false;
+    const bool touchPressed = state.touchClick && !touchHeld;
+    touchHeld = state.touchClick;
     if (GameInputBlocked())
     {
         if (nHeldGameButtons)
@@ -1822,6 +1828,7 @@ static void __cdecl InFrame_Hook()
         return;
     }
 
+    if (touchPressed && CampaignPad()) Exec("weapalt\n");
     TickGame(state, nButtons, nNow);
     nHeldButtons = nButtons;
 }

@@ -41,7 +41,7 @@ export enum Pref
     PREF_INVERTXAXIS,
     PREF_INVERTYAXIS,
     PREF_VIBRATION,
-    PREF_AIMASSIST,
+    PREF_AIMASSIST, PREF_HUD4K,
 
     PREF_HDRMODE, PREF_HDRWHITE, PREF_HDRPEAK,
     COUNT,
@@ -109,7 +109,8 @@ public:
         mPrefs[PREF_INVERTXAXIS] = std::clamp(ini.ReadInteger("Controller", "InvertXAxis", 0), 0, 1);
         mPrefs[PREF_INVERTYAXIS] = std::clamp(ini.ReadInteger("Controller", "InvertYAxis", 0), 0, 1);
         mPrefs[PREF_VIBRATION] = std::clamp(ini.ReadInteger("Controller", "Vibration", 100), 0, 200);
-        mPrefs[PREF_AIMASSIST] = std::clamp(ini.ReadInteger("Controller", "AimAssist", 1), 0, 1);
+        mPrefs[PREF_AIMASSIST] = std::clamp(ini.ReadInteger("Controller", "AimAssist", 1), 0, 2);
+        mPrefs[PREF_HUD4K] = std::clamp(ini.ReadInteger("Graphics", "Hud4K", 1), 0, 1);
 
         static std::once_flag flag;
         std::call_once(flag, [&]()

@@ -164,7 +164,7 @@ static std::vector<Page> aPages =
         { "Invert X Axis:", "Controller", "InvertXAxis", PREF_INVERTXAXIS, Kind::YesNo },
         { "Invert Y Axis:", "Controller", "InvertYAxis", PREF_INVERTYAXIS, Kind::YesNo },
         { "Vibration Strength:", "Controller", "Vibration", PREF_VIBRATION, Kind::List, Steps(0, 200, 10, "%") },
-        { "Aim Assist:", "Controller", "AimAssist", PREF_AIMASSIST, Kind::YesNo },
+        { "Aim Assist:", "Controller", "AimAssist", PREF_AIMASSIST, Kind::List, { { "Off", 0 }, { "On", 1 }, { "ADS only", 2 } } },
     } },
     { "pavlovfix_general", "General", {
         { "Skip Intro:", "General", "SkipIntro", PREF_SKIPINTRO, Kind::YesNo },
@@ -259,6 +259,8 @@ static std::string RowItem(const Row& r, int32_t nY)
 
     s += std::format("rect 5 {} OPTIONS_CONTROL_SIZE ", nY);
     s += szRowStyle;
+    if (r.ePref == PREF_SMAA && !IsMultiplayer())
+        s += R"( cvarTest "pf_HDRMode" showCvar { "0" } )";
     if(r.ePref>=PREF_HDRMODE && r.ePref<=PREF_HDRPEAK)
         return s + "action { play \"mouse_click\"; exec \"pavlovfix_hdr_live\"; } }\n";
     s += r.bRestart ? "action { play \"mouse_click\"; show pf_apply; } }\n" : "action { play \"mouse_click\"; } }\n";
@@ -298,6 +300,13 @@ static std::string PageMenu(const Page& p)
     for (size_t i = 0; i < p.aRows.size(); ++i)
         s += RowItem(p.aRows[i], 40 + static_cast<int32_t>(i) * 15 + (hdrPage && i>=6 ? 18 : 0));
 
+    if(!IsMultiplayer() && !strcmp(p.szMenu,"pavlovfix_graphics")){
+        s += R"ui(itemDef { name pf_smaa_hdr type ITEM_TYPE_TEXT text "SMAA:   Off (HDR)" rect 5 55 OPTIONS_CONTROL_SIZE textalign ITEM_ALIGN_CENTER textalignx 167 textaligny OPTIONS_CONTROL_YALIGN textscale OPTIONS_CONTROL_TXTSCALE style WINDOW_STYLE_FILLED backcolor OPTIONS_CONTROL_BACKCOLOR forecolor .55 .55 .55 1 visible 1 decoration cvarTest "pf_HDRMode" hideCvar { "0" } }
+)ui";
+        s += TextItem(R"(text "SMAA is unavailable with HDR." cvarTest "pf_HDRMode" hideCvar { "0" })",16,205);
+        s += TextItem(R"(text "For smoother edges, try setting the" cvarTest "pf_HDRMode" hideCvar { "0" })",16,220);
+        s += TextItem(R"(text "Render Resolution to 150% in Display." cvarTest "pf_HDRMode" hideCvar { "0" })",16,235);
+    }
     if(!strcmp(p.szMenu,"pavlovfix_controller")){
         auto guide=ButtonItem("pf_guide","pf_guide","View controls",92.5f,140,"exec \"pavlovfix_guide\"");
         guide.replace(guide.find(" 295 "),5," 180 ");
@@ -310,7 +319,7 @@ static std::string PageMenu(const Page& p)
         s += TextItem("text \"Left strip: peak, paper white, dark steps.\"",16,232);
         s += TextItem("text \"HDR automatically uses scRGB.\"",16,247);
         s += TextItem("text \"Windows restores its prior state on exit.\"",16,262);
-        s += TextItem("text \"Keep SMAA off for HDR.\"",16,277);
+        s += TextItem("text \"HDR disables SMAA.\"",16,277);
     }
     return s + ButtonItem("pf_apply", "pf_apply", "@MENU_APPLY", 112.5f, 100, "exec \"pavlovfix_save\"; exec \"vid_restart\"") + "}\n";
 }
@@ -736,7 +745,7 @@ static void Load()
         for (auto& r : p.aRows)
         {
             r.fLoaded = Current(r);
-            CvarSet(Cvar(r), Number(r.fLoaded));
+            CvarSet(Cvar(r), Number(r.ePref == PREF_SMAA && !IsMultiplayer() && HdrCalibration::mode.load() ? 0 : r.fLoaded));
         }
     }
 }
@@ -827,6 +836,7 @@ static void __cdecl CbufExecuteText_Hook(int32_t nWhen, const char* szText)
         HdrCalibration::white = std::clamp(int(CvarValue("pf_HDRWhite")),80,350);
         HdrCalibration::peak = std::clamp(int(CvarValue("pf_HDRPeak")),0,4000);
         HdrCalibration::mode = std::clamp(int(CvarValue("pf_HDRMode")),0,2);
+        if (HdrCalibration::mode.load()) CvarSet("pf_SMAA","0");
         HdrCalibration::preview=true;
         return;
     }
@@ -881,6 +891,7 @@ public:
         {
             if(!IsMultiplayer())
             {
+                aPages[1].aRows.push_back({"4K HUD (restart game):", "Graphics", "Hud4K", PREF_HUD4K, Kind::YesNo});
                 auto& rows=aPages.front().aRows;
                 rows.push_back({"HDR:", "Display","HDRMode",PREF_HDRMODE,Kind::List,{{"Off",0},{"On",1},{"Follow Windows",2}}});
                 rows.push_back({"Paper white:", "Display","HDRWhite",PREF_HDRWHITE,Kind::List,Steps(80,350,10," nits")});

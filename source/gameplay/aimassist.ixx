@@ -2,6 +2,7 @@ module;
 
 #include <common.hxx>
 #include <array>
+#include <atomic>
 #include <cfloat>
 #include <cstring>
 #include <string_view>
@@ -206,7 +207,7 @@ export struct AimAssist
 };
 
 static AimAssist Result;
-static bool bAimAssist = true;
+static std::atomic<int> aimMode{1}; // 0 off, 1 normal, 2 sights only
 static SafetyHookMid ServerFrameEndHook{};
 
 using fnSystemCalls = int32_t(__cdecl*)(int32_t*);
@@ -493,7 +494,7 @@ static void ServerFrameEnd_Hook(SafetyHookContext&)
     if (driving != tankMap)
         LogInfo("Controller aim assist: {} on {}",driving?"blocked for tank":"normal rules",map);
     tankMap = driving;
-    if (tankMap || !bAimAssist) return;
+    if (tankMap || !aimMode.load()) return;
     const auto nEnemyTeam = EnemyTeam(nGame + g.nEntities);
     const auto pPool = *reinterpret_cast<uint8_t**>(nGame + g.nSentientPool);
     if (!nEnemyTeam || !pPool)
@@ -816,11 +817,15 @@ static void Update(float fDelta, bool bSnapPressed)
 
     const auto nBase = CgameBase();
     if(!bSnapPressed)gun={};
-    if (tankMap || !bAimAssist || IsMultiplayer() || !nBase || fDelta <= 0.0f)
+    const int mode = aimMode.load();
+    if (tankMap || !mode || IsMultiplayer() || !nBase || fDelta <= 0.0f)
         return Reset();
 
     const auto player = ReadPlayer(nBase);
     if(!bSnapPressed || !FixedGun())gun={};
+    // A mounted gun never enters ADS. Keep its separate one-shot L2 correction.
+    if (mode == 2 && !FixedGun() && !(player.fAds >= 0.999f))
+        return Reset();
     if (FixedGun() && !bSnapPressed)
         return Reset();
     if(FixedGun() && gun.held){
@@ -866,7 +871,7 @@ public:
     {
         PavlovFix::onInitEvent() += []()
         {
-            BindBool(bAimAssist, PREF_AIMASSIST);
+            BindInt(aimMode, PREF_AIMASSIST);
             if (IsMultiplayer())
                 return;
 

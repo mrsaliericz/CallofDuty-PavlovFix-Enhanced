@@ -348,11 +348,11 @@ static void DrawPasses(GLuint nFrame)
 }
 
 // nFrame holds the finished frame, 0 for the window; the result is written back into it.
-export bool WantsSmaa(){ return bEnabled; }
+export bool WantsSmaa(){ return bEnabled && (IsMultiplayer() || !HdrCalibration::mode.load()); }
 
 export void ApplySmaa(GLuint nFrame, GLsizei nW, GLsizei nH)
 {
-    if (!bEnabled || nW < 1 || nH < 1)
+    if (!WantsSmaa() || nW < 1 || nH < 1)
         return;
 
     if (hContext != wglGetCurrentContext())

@@ -888,14 +888,22 @@ static void ConsoleObjectives(intptr_t nCall, intptr_t* pArgs)
     }
 }
 
-static void ConsoleWeaponStrip(intptr_t nCall, intptr_t* pArgs)
+static void AdjustWeaponStrip(intptr_t nCall, intptr_t* pArgs)
 {
-    if (nCall != engine::nStretchPic)
-        return;
-
+    // Keep every slot on the same anchor, even when the row crosses the centre.
+    // Pictures arrive in pixels, slot numbers in virtual 640-wide coordinates.
     auto* pFloat = reinterpret_cast<float*>(pArgs);
-    pFloat[1] += fEdge + fConsoleStripX * fScreenWidth / fVirtualWidth;
-    pFloat[2] += fConsoleStripY * fScreenHeight / fVirtualHeight;
+    if (nCall == engine::nDrawText && IsWide())
+        pFloat[1] += fEdge * fVirtualWidth / fScreenWidth;
+    else if (nCall == engine::nStretchPic || nCall == engine::nRotatedPic)
+    {
+        pFloat[1] += fEdge;
+        if (bConsoleHud)
+        {
+            pFloat[1] += fConsoleStripX * fScreenWidth / fVirtualWidth;
+            pFloat[2] += fConsoleStripY * fScreenHeight / fVirtualHeight;
+        }
+    }
 }
 
 static void ApplyHudConstants()
@@ -1108,8 +1116,8 @@ static void AdjustArgs(intptr_t nCall, intptr_t* pArgs)
     if (bConsoleHud && bObjectives)
         ConsoleObjectives(nCall, pArgs);
 
-    if (bConsoleHud && bWeaponStrip)
-        ConsoleWeaponStrip(nCall, pArgs);
+    if (bWeaponStrip && (bPicture || nCall == engine::nDrawText))
+        return AdjustWeaponStrip(nCall, pArgs);
 
     if (bCrosshair)
         AdjustCrosshair(pArgs, nCall == engine::nRotatedPic);

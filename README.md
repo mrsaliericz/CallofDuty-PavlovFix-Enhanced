@@ -4,6 +4,15 @@ An unofficial fork of [Call of Duty Pavlov Fix by TGP482](https://github.com/TGP
 
 This edition focuses on the **Call of Duty and United Offensive single-player campaigns** on Windows. The changes here were developed by mrsaliericz with AI assistance. Please report issues specific to this edition here.
 
+### New in 1.1.0
+
+- **Optional 4K HUD.** Sharper compass markings, objective stars and pulses, stance indicators, health and ammo displays, interaction prompts, stopwatch, crosshair, mission checkboxes, cursor, scrollbars and sliders. Weapon and equipment silhouettes use a consistent outline. Large Latin lettering is rendered from Georgia outlines at installation time.
+- **United Offensive.** The Bomber instrument has a redrawn dial, eight independently highlighted aircraft sections and a sharper kill counter.
+- **Widescreen.** Weapon icons and slot numbers now move together to the right edge on the PC HUD. The original 4:3 layout stays in place.
+- **Aim Assist.** Choose Off, On or ADS only under Controller. ADS only leaves hip fire unassisted until the sights are raised. Mounted guns keep their separate L2 / LT correction. Existing settings are preserved.
+- **DualSense.** Click the touchpad to change fire mode on supported weapons. The control diagram shows sprint only in United Offensive.
+- **HDR.** SMAA is disabled when HDR is enabled or set to Follow Windows. For smoother edges, try Display → Render Resolution → 150% if your GPU has headroom.
+
 ## Download and install
 
 **[Download the latest Windows build](https://github.com/mrsaliericz/CallofDuty-PavlovFix-HDR-Controller/releases/latest)**
@@ -12,11 +21,14 @@ This edition focuses on the **Call of Duty and United Offensive single-player ca
 2. Extract the release ZIP beside `CoDSP.exe`. Use the same folder for United Offensive. Existing settings are preserved.
 3. For controller icons, run `InstallIcons.exe` once after extraction. It reads your own `main/pak5.pk3` and creates `zzz_DualSense.pk3` in `main` and, if installed, `uo`. Both icon sets are included. Run it again if you install the expansion later.
 4. For briefing subtitles in the original Call of Duty, run `InstallBriefings.exe` and enable subtitles in the game. It reads your installed voice and language files and creates `main/zzz_PavlovBriefings.pk3`. It requires a single game localization with matching subtitle keys. The Stalingrad sequence uses four timed captions only when the recording and script match the tested version. Other recordings retain their original timing. United Offensive already includes briefing subtitles.
-5. Launch a campaign and press **F10**. For HDR, use an HDR display, turn off SMAA and set internal resolution to 150%. Enabling HDR can also switch Windows HDR. The graphics driver must support WGL_NV_DX_interop.
+5. For the optional **4K HUD**, close both games and run `InstallHUD.exe` in the game folder. Allow a few minutes and keep the window open until it finishes. It builds three local archives per installed campaign using your game files and Windows fonts. Run it again after installing UO. Use **Graphics → 4K HUD** to switch between the new and original HUD, then fully restart the game. The game needs write access to its folders. Keep the generated archives local.
+6. Launch a campaign and press **F10**. For HDR, use an HDR display, turn off SMAA and set internal resolution to 150%. Enabling HDR can also switch Windows HDR. The graphics driver must support WGL_NV_DX_interop.
+
+**Updating from 1.0.1?** Extract the ZIP over the previous version with both games closed. Run `InstallHUD.exe` if you want the new HUD. Existing controller icons and briefing subtitles can stay in place.
 
 **Updating from 1.0.0?** Extract the new ZIP over the previous version and rerun `InstallIcons.exe` for the Share icon. Run `InstallBriefings.exe` for the new subtitles. After changing game languages, remove `main/zzz_PavlovBriefings.pk3` and regenerate it.
 
-To uninstall, remove the files listed in the ZIP, the generated icon archives and `main/zzz_PavlovBriefings.pk3`, then restore your backup. Keep the original game archives.
+To uninstall, delete only the generated `zzz_PavlovHUD4K.pk3`, `zzz_PavlovMeters4K.pk3` and `zzz_PavlovDetails4K.pk3` files (including any `.off` variants) from `main` and `uo`. Then remove the files listed in the ZIP, the generated icon archives and `main/zzz_PavlovBriefings.pk3`, then restore your backup. Keep the original game archives.
 
 ## What's new compared with the original PavlovFix
 
@@ -53,7 +65,7 @@ These changes build on [TGP482's PavlovFix at f156af1](https://github.com/TGP482
 
 These are the default bindings. The first button name is for DualSense and the second is for Xbox.
 
-- **Hold L3 / LS** to sprint in United Offensive or run in Call of Duty. Pressing the stick no longer changes the firing mode.
+- **Hold L3 / LS** to sprint in United Offensive. Pressing the stick no longer changes the firing mode.
 - **D-pad up / down** saves or loads a quicksave. Loading cancels any pending grenade throw.
 - **Square / X** prioritizes Use over Reload near an interactive object or while operating a mounted weapon. Planting explosives no longer triggers a simultaneous reload.
 - **L1 or R1 / LB or RB** selects and throws the equipped grenade type. Tap to throw or hold and release to control the timing. Switching weapons, firing or opening the menu cancels a pending throw. Triangle / Y still switches weapons.
@@ -88,6 +100,12 @@ python ../tools/packpads.py "C:\Games\Call of Duty\Main\pak5.pk3"
 ```
 
 Copy the generated `zzz_DualSense.pk3` into `Main` for CoD or `uo` for United Offensive. It contains both icon sets. Keep this archive local because it incorporates game font data.
+
+Build the optional HUD installer from the repository root in PowerShell with .NET Framework 4.8:
+
+```powershell
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /out:InstallHUD.exe /optimize+ /r:System.Drawing.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll (Get-ChildItem tools/Hud/*.cs).FullName
+```
 
 ## Known limitations
 

@@ -30,7 +30,7 @@ static void DrawPadGuide(){
     label(36,1,south?"SOUTHPAW STICKS":"DEFAULT STICKS",muted,.9f);
     label(48,1,swap?"SWAPPED BUTTONS":"DEFAULT BUTTONS",muted,.9f);
     line(0,2.4f,60,2.4f,rim,.05f);
-    const char* run=mp?"Alt. fire":IsUnitedOffensive()?"Sprint":"Run";
+    const char* run=mp?"Alt. fire":IsUnitedOffensive()?"Sprint":"";
     const char* left=swap?"Melee":run;
     const char* right=swap?run:"Melee";
     const char* tags[]={xbox?"LT":"L2",xbox?"LB":"L1",xbox?"LS":"L3","Left","Up","Down","L / R",xbox?"View":"Share",
@@ -39,11 +39,17 @@ static void DrawPadGuide(){
                            swap?"Aim / assist":"Fire",mp?"Next weapon":"Grenade",right,south?"Move":"Look","Switch weapon","Use / reload","Jump / stand","Crouch / prone","Pause"};
     int keys[]={BTN_LT,BTN_LB,BTN_LS,-1,BTN_UP,BTN_DOWN,BTN_LEFT,BTN_BACK,BTN_RT,BTN_RB,BTN_RS,-1,BTN_Y,BTN_X,BTN_A,BTN_B,BTN_START};
     for(int i=0;i<17;++i){
+        if (!actions[i][0]) continue;
         float x=i<8?0.f:44.f,y=4.4f+(i<8?i:i-8)*2.15f;
         auto c=ink(keys[i],i==6?ink(BTN_RIGHT,muted):muted);
         box(x,y-.78f,x+4.95f,y+.78f,.38f,c==gold?gold:IM_COL32(61,53,42,255));
         label(x+2.475f,y,tags[i],c==gold?dark:ivory,.87f,true);
         label(x+5.5f,y,actions[i],c==gold?gold:ivory,.97f);
+    }
+    if (!mp && !xbox) {
+        const auto c = pad.touchClick ? gold : ivory;
+        label(2.475f,21.6f,"Pad",c,.87f,true);
+        label(5.5f,21.6f,"Fire mode",c,.97f);
     }
     for(int side:{-1,1}){
         float x=30+side*7.f;

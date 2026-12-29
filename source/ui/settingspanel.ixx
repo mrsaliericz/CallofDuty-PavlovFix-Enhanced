@@ -94,6 +94,7 @@ static constexpr Choice aAntiAliasing[] = { { "OFF", 0 }, { "2X MSAA", 2 }, { "4
 static constexpr Choice aAnisotropic[] = { { "OFF", 0 }, { "2X", 2 }, { "4X", 4 }, { "8X", 8 }, { "16X", 16 } };
 static constexpr Choice aDrawDistances[] = { { "1X (DEFAULT)", 1 }, { "2X", 2 }, { "4X", 4 }, { "6X", 6 }, { "8X", 8 } };
 static constexpr Choice aStickLayouts[] = { { "DEFAULT", 0 }, { "SOUTHPAW", 1 } };
+static constexpr Choice aimModes[] = {{"OFF",0},{"ON",1},{"ADS ONLY",2}};
 static constexpr Choice promptStyles[]={{"DUALSENSE",0},{"XBOX",1}};
 static constexpr Choice aButtonLayouts[] = { { "DEFAULT", 0 }, { "SWAPPED", 1 } };
 
@@ -181,6 +182,8 @@ static const Row aSettingsRows[] =
       .ePref = PREF_PICKUPGLOW, .fDefault = 1, .aChoices = aOnOff, .bRestart = true },
     { .eKind = Kind::Choices, .szLabel = "OBJECTIVE GLOW", .ini = { "Graphics", "ObjectiveGlow" },
       .ePref = PREF_OBJECTIVEGLOW, .fDefault = 1, .aChoices = aOnOff, .bRestart = true },
+    { .eKind = Kind::Choices, .szLabel = "4K HUD (RESTART GAME)", .ini = { "Graphics", "Hud4K" },
+      .ePref = PREF_HUD4K, .fDefault = 1, .aChoices = aOnOff },
 
     { .eKind = Kind::Heading, .szLabel = "FIELD OF VIEW" },
     { .eKind = Kind::Range, .szLabel = "FIELD OF VIEW", .ini = { "FieldOfView", "FieldOfView" },
@@ -221,7 +224,7 @@ static const Row aControllerRows[] =
     { .eKind = Kind::Range, .szLabel = "VIBRATION STRENGTH", .ini = { "Controller", "Vibration" },
       .ePref = PREF_VIBRATION, .fDefault = 100, .range = VibrationRange },
     { .eKind = Kind::Choices, .szLabel = "AIM ASSIST", .ini = { "Controller", "AimAssist" },
-      .ePref = PREF_AIMASSIST, .fDefault = 1, .aChoices = aOnOff },
+      .ePref = PREF_AIMASSIST, .fDefault = 1, .aChoices = aimModes },
 };
 
 struct Page
@@ -363,6 +366,7 @@ static void RestoreDefaults(const Page& page)
 
     for (const auto& row : page.aRows)
     {
+        if (row.ePref == PREF_HUD4K && IsMultiplayer()) continue;
         if (row.eKind == Kind::Heading)
             continue;
 
@@ -584,12 +588,17 @@ static void DrawRows(const Page& page)
 {
     for (const auto& row : page.aRows)
     {
+        if (row.ePref == PREF_HUD4K && IsMultiplayer()) continue;
         if (row.eKind == Kind::Heading)
         {
             Section(row.szLabel);
             continue;
         }
 
+        if (row.ePref == PREF_SMAA && !IsMultiplayer() && HdrCalibration::mode.load()) {
+            ImGui::TextDisabled("SMAA    OFF (HDR)"); ImGui::TextWrapped("SMAA is unavailable with HDR. For smoother edges, try Display > Render Resolution > 150%%.");
+            continue;
+        }
         if (const auto nStep = OptionRow(row.szLabel, RowText(row).c_str()))
             StepRow(row, nStep);
     }
@@ -681,7 +690,7 @@ static void DrawHdr()
     else if(!HdrCalibration::mode) ImGui::TextUnformatted("HDR off.");
     else if(HdrCalibration::active)
         ImGui::Text("scRGB active    |    Display peak %d nits",detected);
-    else ImGui::TextWrapped("For HDR, enable internal resolution and disable SMAA.");
+    else ImGui::TextWrapped("For HDR, enable internal resolution.");
     if(!HdrCalibration::mode) return;
     Section("CALIBRATION");
     HdrSlider(hdrRows[1],HdrCalibration::white,350);
