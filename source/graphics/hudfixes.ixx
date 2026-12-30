@@ -1,10 +1,12 @@
 module;
 
 #include <common.hxx>
+#include <padbrackets.hxx>
 #include <gl/GL.h>
 #include <cstring>
 #include <cmath>
 #include <span>
+#include <string>
 
 #pragma comment(lib, "opengl32.lib")
 
@@ -1192,7 +1194,23 @@ static intptr_t __cdecl CgameSyscall_Hook(intptr_t* pArgs)
     if (pArgs)
         AdjustArgs(nCall, pArgs);
 
+    // Keep the original pointer for alignment bookkeeping in LatchResult.
+    const int index = nCall == engine::nTextWidth ? 1 : nCall == engine::nDrawText ? 6 : 0;
+    const auto original = index && pArgs ? pArgs[index] : 0;
+    std::string clean;
+    if (original && !IsMultiplayer())
+    {
+        const auto text = reinterpret_cast<const char*>(original);
+        if (std::strchr(text, '['))
+        {
+            clean = text;
+            StripPadBrackets(clean);
+            if (clean.size() != std::strlen(text))
+                pArgs[index] = reinterpret_cast<intptr_t>(clean.c_str());
+        }
+    }
     const auto nResult = CgameSyscallHook.ccall<intptr_t>(pArgs);
+    if (original) pArgs[index] = original;
 
     if (pArgs)
         LatchResult(nCall, pArgs, nResult);

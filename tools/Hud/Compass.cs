@@ -10,9 +10,10 @@ static Dictionary<string,Bitmap> hd=new Dictionary<string,Bitmap>();
 static Bitmap render(string k){
  var b=src[k];int w=b.Width,n=w==256?1024:256;
  if(k.Contains("highlight"))return size(b,n);
- using(var super=new Bitmap(n*2,n*2)){
+ int scale=k.Contains("/hud/objective")?4:2;
+ using(var super=new Bitmap(n*scale,n*scale)){
  using(var g=Graphics.FromImage(super)){
- g.SmoothingMode=SmoothingMode.AntiAlias;g.PixelOffsetMode=PixelOffsetMode.Half;g.ScaleTransform(2f*n/w,2f*n/w);
+ g.SmoothingMode=SmoothingMode.AntiAlias;g.PixelOffsetMode=PixelOffsetMode.Half;g.ScaleTransform((float)scale*n/w,(float)scale*n/w);
  if(k.Contains("compassface"))dial(g);
  else if(k.Contains("compassback"))circ(g,gray(117,47),127,128,71.3f);
  else if(k.Contains("compass_arrow"))pointer(g);
@@ -26,7 +27,7 @@ static Bitmap render(string k){
  using(var p=new Pen(gray(214,k.Contains("sprint")?237:209),1.25f)){p.LineJoin=LineJoin.Round;g.DrawPolygon(p,tri);}
  }
  using(var person=new Bitmap(n*2,n*2)){
- using(var fg=Graphics.FromImage(person)){fg.SmoothingMode=SmoothingMode.AntiAlias;fg.PixelOffsetMode=PixelOffsetMode.Half;fg.ScaleTransform(2f*n/w,2f*n/w);soldier(fg,k);}
+ using(var fg=Graphics.FromImage(person)){fg.SmoothingMode=SmoothingMode.AntiAlias;fg.PixelOffsetMode=PixelOffsetMode.Half;fg.ScaleTransform((float)scale*n/w,(float)scale*n/w);soldier(fg,k);}
  g.ResetTransform();
  using(var ia=new ImageAttributes()){
  float col=man?.98f:.926f;

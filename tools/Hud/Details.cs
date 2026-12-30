@@ -82,6 +82,17 @@ static void draw(Graphics g,string k,Bitmap b){
 static void Build(){
  foreach(var item in src){
  string k=item.Key;Bitmap b=item.Value;
+ if(k.EndsWith("/tank_dmgmeterback.dds")){hd[k]=TankPanel(b);continue;}
+ if(k.EndsWith("/hud@objective_tank.dds") || k.EndsWith("/hud@tankbody.dds") || k.EndsWith("/hud@tankbarrel.dds")){hd[k]=TankIcon(k);continue;}
+ if(k.EndsWith("/softline.dds") || k.EndsWith("/softlineh.dds")){hd[k]=ScopeLine();continue;}
+ if(k.Contains("/icons/hud@ammo")){hd[k]=PickupRounds();continue;}
+ if(k.Contains("/reticle/")){
+     switch(System.IO.Path.GetFileName(k)){
+         case "mg42_cross.tga": case "center_cross.tga": case "hud@center_ads.tga":
+         case "hud@side_small_arc.tga": case "side_small_t.tga":
+             hd[k]=Sight(System.IO.Path.GetFileName(k));continue;
+     }
+ }
  if(k.EndsWith("@fire_ready_shell.tga")){hd[k]=ReadyShell();continue;}
  if(k.EndsWith("/friendlyfire.dds")){hd[k]=FriendlyFire();continue;}
  if(k.Contains("checkbox_")){hd[k]=Check(k);continue;}

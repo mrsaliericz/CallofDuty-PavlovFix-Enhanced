@@ -17,7 +17,7 @@ class PavlovSetup {
         if (!File.Exists("main/pak5.pk3") || !Directory.Exists("plugins"))
             throw new IOException("Extract the entire ZIP beside CoDSP.exe first.");
         if (!GamesClosed(caller)) throw new IOException("Close the other game before setup.");
-        string stamp = Directory.Exists("uo") ? "plugins/Enhanced-1.2.0-uo.done" : "plugins/Enhanced-1.2.0-main.done";
+        string stamp = Directory.Exists("uo") ? "plugins/Enhanced-1.2.1-uo.done" : "plugins/Enhanced-1.2.1-main.done";
         using (var log = new StreamWriter("plugins/Enhanced-setup.log",false)) {
             Console.WriteLine("Pavlov Fix Enhanced  |  First-time setup");
             Console.WriteLine("Creating local files. Please keep this window open for a few minutes.");
@@ -28,7 +28,7 @@ class PavlovSetup {
             Console.SetError(log);
             try {
                 if (caller != 0 && File.Exists(stamp)) return 0;
-                Console.WriteLine("Preparing Pavlov Fix Enhanced 1.2.0");
+                Console.WriteLine("Preparing Pavlov Fix Enhanced 1.2.1");
                 status.WriteLine("[1/3] Controller icons");
                 if (InstallIcons.Generate(true)!=0) return 1;
                 // Unsupported localizations can still use the remaining features.

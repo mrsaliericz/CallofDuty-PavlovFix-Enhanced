@@ -32,6 +32,14 @@ The middle column lists features from [TGP482’s original release](README.upstr
 | Performance | FPS limit, FPS counter and fullscreen fixes | Frame pacing changes, 117 FPS cap and HDR presentation improvements |
 | Compatibility | EAX options, intro playback fixes, high-resolution screenshots and Alt+Tab fixes | Clean video margins and **experimental AMD water** for the stock campaigns |
 
+## New in 1.2.1
+
+- **Compass and vehicles.** A faceted gold star marks objectives, including those above and below you. Redrawn tank silhouettes, rotating turret and health frame retain the original layout.
+- **Sights and ammunition.** Sharper MG42, grenade and Panzerfaust reticles, clearer CoD sniper lines and redrawn ammo pickup icons.
+- **Controller prompts.** DualSense and Xbox button icons appear without square brackets. Keyboard labels keep their brackets.
+- **CoD ending.** The final letter after Berlin uses the installed translation and follows playback in eight timed captions for English and Czech. Enable subtitles in the sound settings.
+
+
 ## New in 1.2.0
 
 - **One ZIP.** The game prepares local assets on first launch. Existing preferences are preserved.

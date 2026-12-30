@@ -7,7 +7,7 @@ static void PrepareEnhanced(const std::wstring& root)
     const auto setup = root + L"PavlovSetup.exe";
     const auto uo = GetFileAttributesW((root + L"uo").c_str());
     const auto stamp = root + ((uo != INVALID_FILE_ATTRIBUTES && (uo & FILE_ATTRIBUTE_DIRECTORY))
-        ? L"plugins\\Enhanced-1.2.0-uo.done" : L"plugins\\Enhanced-1.2.0-main.done");
+        ? L"plugins\\Enhanced-1.2.1-uo.done" : L"plugins\\Enhanced-1.2.1-main.done");
     if (GetFileAttributesW(setup.c_str()) == INVALID_FILE_ATTRIBUTES ||
         GetFileAttributesW(stamp.c_str()) != INVALID_FILE_ATTRIBUTES) return;
 

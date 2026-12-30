@@ -53,19 +53,30 @@ static void pointer(Graphics g){
  if(i==0){using(var sh=new SolidBrush(gray(96,33)))g.FillPath(sh,b);}else g.FillPath(br,b);}}
  g.Restore(st);}
 }
+static Color hexGold(int v){return Color.FromArgb(255,v>>16,(v>>8)&255,v&255);}
 static void objective(Graphics g,string name){
  if(name.Contains("_friendly")){
  poly(g,Color.FromArgb(242,130,207,118),4.3f,10.8f,7.6f,4.6f,10.8f,10.8f);return;}
- using(var brush=new LinearGradientBrush(new PointF(11,10),new PointF(21,22),Color.FromArgb(240,189,63),Color.FromArgb(161,109,54))){
- brush.InterpolationColors=new ColorBlend{Colors=new[]{Color.FromArgb(193,130,34),Color.FromArgb(245,198,84),Color.FromArgb(236,207,174),Color.FromArgb(160,105,47)},Positions=new[]{0f,.33f,.69f,1f}};
- circ(g,gray(139,13),16.28f,16.32f,6.85f);
- g.FillEllipse(brush,9.25f,9.25f,13.5f,13.5f);
- circ(g,gray(255,17),16,16,5.25f);
- var star=new PointF[10];
- for(int i=0;i<10;i++){double a=i*Math.PI/5;double r=i%2==0?5.67:2.47;star[i]=new PointF(16+(float)(r*Math.Sin(a)),16.26f-(float)(r*Math.Cos(a)));}
- g.FillPolygon(brush,star);
- }
- if(name.Contains("_up"))poly(g,gray(255,255),11.7f,7.8f,16,1.2f,20.3f,7.8f);
+   const float hole=4.72f, tip=5.26f, waist=2.24f;
+   using(var metal=new LinearGradientBrush(new PointF(10.9f,10.6f),new PointF(21.1f,21.4f),Color.Gold,Color.Brown)){
+    metal.InterpolationColors=new ColorBlend{
+     Positions=new[]{0f,.26f,.43f,.61f,.72f,.88f,1f},
+     Colors=new[]{hexGold(0xb38236),hexGold(0xe4b144),hexGold(0xebbd55),hexGold(0xe9ccab),hexGold(0xe8c7a2),hexGold(0xd9a74f),hexGold(0x925727)}};
+    g.FillEllipse(metal,9.37f,9.37f,13.26f,13.26f);
+     using(var p=new Pen(Color.FromArgb(119,255,242,196),.19f))g.DrawArc(p,9.52f,9.52f,12.96f,12.96f,144,177);
+     using(var p=new Pen(Color.FromArgb(120,95,52,15),.19f))g.DrawArc(p,9.45f,9.45f,13.1f,13.1f,-8,144);
+    circ(g,gray(255,12),16,16,hole);
+    var pts=new PointF[10];
+    for(int i=0;i<10;i++){
+     double r=i%2==0?tip:waist,a=i*Math.PI/5;
+     pts[i]=new PointF(16+(float)(r*Math.Sin(a)),16.12f-(float)(r*Math.Cos(a)));
+    }
+    g.FillPolygon(metal,pts);
+    for(int i=0;i<10;i++)
+     using(var br=new SolidBrush(i%2==0?Color.FromArgb(48,96,55,18):Color.FromArgb(53,255,244,185)))
+      g.FillPolygon(br,new[]{new PointF(16,16.12f),pts[i],pts[(i+1)%10]});
+   }
+   if(name.Contains("_up"))poly(g,gray(255,255),11.7f,7.8f,16,1.2f,20.3f,7.8f);
  if(name.Contains("_down"))poly(g,gray(255,255),11.7f,24.2f,16,30.8f,20.3f,24.2f);
 }
 static void soldier(Graphics g,string key){

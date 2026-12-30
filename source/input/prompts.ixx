@@ -1,6 +1,7 @@
 module;
 
 #include <common.hxx>
+#include <padbrackets.hxx>
 #include <charconv>
 #include <atomic>
 #include <format>
@@ -245,6 +246,7 @@ static const std::vector<uint16_t>& FillMarks(std::span<const uint16_t> cells)
             row.push_back(static_cast<uint16_t>((nCell & 0xFF00) | nCharacter));
     }
 
+    if (IsPadActive()) StripPadBrackets(row);
     while (row.size() > cells.size() && (row.back() & 0xFF) == ' ')
         row.pop_back();
     return row;
