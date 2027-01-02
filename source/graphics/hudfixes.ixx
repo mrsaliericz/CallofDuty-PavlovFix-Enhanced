@@ -355,6 +355,7 @@ static int32_t* pElement = nullptr;
 static bool bTankHud = false;
 static bool bTankHudSeen = false;
 static int32_t nCrosshairDepth = 0;
+static bool pendingOpticsMask = false;
 
 static bool bConsoleHud = false;
 
@@ -1112,6 +1113,15 @@ static void AdjustWide(intptr_t nCall, intptr_t* pArgs)
 
 static void AdjustArgs(intptr_t nCall, intptr_t* pArgs)
 {
+    // CG_DrawAdsOverlay submits the mask immediately after ScopeOverlay_Hook.
+    // Preserve its native rectangle even when sway crosses IsFullWidth's
+    // one-pixel tolerance. Consume the marker before any other HUD draw.
+    if (pendingOpticsMask && nCall == engine::nStretchPic)
+    {
+        pendingOpticsMask = false;
+        return;
+    }
+
     // The crosshair is fixed at 4:3 as well, where there is no widening to undo but the fov still is.
     const bool bPicture = nCall == engine::nStretchPic || nCall == engine::nRotatedPic;
     const bool bCrosshair = nCrosshairDepth && fScreenHeight > 0.0f && bPicture;
@@ -1283,6 +1293,14 @@ static void ScopeOverlay_Hook(SafetyHookContext& ctx)
         return;
 
     FillSides(reinterpret_cast<intptr_t*>(ctx.esp)[8]);
+    if (IsUnitedOffensive() && !IsMultiplayer())
+    {
+        const auto rect = reinterpret_cast<const float*>(ctx.esp);
+        // UO binoculars use the entire 640 x 480 canvas. Smaller scope
+        // textures and their subsequent border draws keep their usual path.
+        pendingOpticsMask = std::fabs(rect[2] - fScreenWidth) <= 1.f &&
+                            std::fabs(rect[3] - fScreenHeight) <= 1.f;
+    }
 }
 
 // A full 4:3 menu picture leaves the game showing either side of it, so the strips go black with it.
@@ -1456,6 +1474,7 @@ static void HookCgame()
 
     nHudDepth = 0;
     nCrosshairDepth = 0;
+    pendingOpticsMask = false;
     bObjectives = false;
     bWeaponStrip = false;
     pElement = nullptr;

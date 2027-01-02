@@ -5,7 +5,8 @@ module;
 export module fov;
 
 import common;
-import settings;
+import settings;
+
 import logging;
 
 // cg_fov exists as an archived cvar the game never exposes, so it is written straight into the cvar
@@ -47,6 +48,9 @@ namespace cgame
     {
         Pattern CalcFov;
         Pattern SubmitWeapon;
+        uintptr_t nAdsFraction;
+        uintptr_t nViewWeaponDef;
+        size_t nAdsZoomFov;
         uintptr_t nViewOrigin;
         uintptr_t nViewAxis;
         uintptr_t nWeaponStackSlot;
@@ -58,6 +62,7 @@ namespace cgame
     {
         { bCalcFov, szCalcFovMask, sizeof(bCalcFov) },
         { bSubmitWeapon, szSubmitWeaponMask, sizeof(bSubmitWeapon) },
+        0x11E15C, 0x125668, 0x218,
         0x12573C,
         0x125748,
         0x18,
@@ -69,6 +74,7 @@ namespace cgame
     {
         { bCalcFovUO, szCalcFovMaskUO, sizeof(bCalcFovUO) },
         { bSubmitWeaponUO, szSubmitWeaponMaskUO, sizeof(bSubmitWeaponUO) },
+        0x26DAB4, 0x275DF0, 0x274,
         0x275EC8,
         0x275ED4,
         0xA8,
@@ -180,14 +186,40 @@ static float Widen(float fFov)
     return (std::min)(std::atan(std::tan(fFov * fHalfDegToRad) * (fAspect / fReference)) / fHalfDegToRad, 160.0f);
 }
 
+static bool tankView = false;
+export void SetTankView(bool active) { tankView = active; }
+
+// The sight animation outlasts the optical zoom. Interpolate the adjusted
+// endpoints using the actual zoom instead of multiplying the animated FOV.
+static float ZoomBlend(float stock, float hip, float zoom, float ads)
+{
+    if (tankView || !(ads > 0.f) || !(zoom > 0.f && zoom <= 160.f)) return 0.f;
+    if (std::abs(hip - zoom) < 0.001f) return (std::min)(ads, 1.f);
+    return std::clamp((hip - stock) / (hip - zoom), 0.f, 1.f);
+}
+
+static float AdsFov(float stock, float hip, float zoom, float blend)
+{
+    if (!(blend > 0.f)) return stock;
+    const float endpoint = (std::min)(zoom * 1.15f, (std::min)(hip, 160.f));
+    return hip + (endpoint - hip) * blend;
+}
+
 // The engine syncs the cvar back every frame, so it is written on the way into every read of it.
 static float __cdecl CalcFov_Hook()
 {
     if (pFovCvar)
         *pFovCvar = bWantGunFov ? fViewmodelFieldOfView : fFieldOfView;
 
-    const auto fFov = pCalcFovHook->ccall<float>();
-    const auto fWide = Widen(fFov);
+    const auto stock = pCalcFovHook->ccall<float>();
+    const float ads = *reinterpret_cast<const float*>(nCgameBase + g.nAdsFraction);
+    const float hip = bWantGunFov ? fViewmodelFieldOfView : fFieldOfView;
+    const auto weapon = *reinterpret_cast<const uintptr_t*>(nCgameBase + g.nViewWeaponDef);
+    const float zoom = !tankView && ads > 0.f && weapon
+        ? *reinterpret_cast<const float*>(weapon + g.nAdsZoomFov) : 0.f;
+    const float blend = ZoomBlend(stock, hip, zoom, ads);
+    const auto fFov = AdsFov(stock, hip, zoom, blend);
+    const auto fWide = blend > 0.f ? AdsFov(Widen(stock), Widen(hip), Widen(zoom), blend) : Widen(stock);
     if (!bWantGunFov)
     {
         fViewZoom = std::tan(fFov * fHalfDegToRad) / std::tan(fFieldOfView * fHalfDegToRad);

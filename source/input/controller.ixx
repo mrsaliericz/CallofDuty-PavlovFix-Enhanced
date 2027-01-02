@@ -1031,7 +1031,8 @@ static void TickGame(const PadState& state, uint16_t nButtons, uint64_t nNow)
     nHeldGameButtons = (nHeldGameButtons | nPressed) & nButtons;
 
     // The mouse's aim toggle is cl_run 0, which turns +speed the other way round.
-    const bool mounted = CampaignPad() && FixedGun();
+    // Keep LT available to tracking without sending the engine's ADS command.
+    const bool mounted = CampaignPad() && (FixedGun() || DrivingTank());
     static bool hadSpeed = false;
     if (mounted && hadSpeed) { Exec("-speed\n"); hadSpeed = false; }
     if (nReleased & (1 << BTN_LT)) hadSpeed = false;
@@ -1894,6 +1895,15 @@ static void ApplyStickLook(float* pAngles, float fDelta, const AimAssist& assist
     pAngles[0] -= fPitchRate * fDelta * fPitch * assist.fPitchScale;
 }
 
+// Both SP games test this pm_flags bit before applying bg_ladder_yawcap.
+static bool OnCampaignLadder()
+{
+    if (!CampaignPad() || !nCgameBase) return false;
+    constexpr size_t pmFlags = 0x0C;
+    constexpr uint32_t ladder = 0x10;
+    return (*reinterpret_cast<const uint32_t*>(nCgameBase + cgame::g.nPlayerState + pmFlags) & ladder) != 0;
+}
+
 // Runs inside CL_CreateCmd with the angles still in floats and the keyboard's move already applied,
 // so the stick is added on top and CL_FinishMove packs the result.
 static void __fastcall JoystickMove_Hook(uint8_t* pCmd, void*)
@@ -1914,7 +1924,9 @@ static void __fastcall JoystickMove_Hook(uint8_t* pCmd, void*)
 
     const auto fSquare = SquareScale(fMoveRight, fMoveForward);
     AddMove(pCmd, engine::nCmdForward, fMoveForward * fSquare);
-    AddMove(pCmd, engine::nCmdRight, fMoveRight * fSquare);
+    // Keep diagonal climb speed and any keyboard input already in the command.
+    const float sideways = fMoveRight * fSquare;
+    AddMove(pCmd, engine::nCmdRight, OnCampaignLadder() ? LadderStrafe(sideways) : sideways);
     ApplyStickLook(pAngles, fDelta, assist);
 }
 

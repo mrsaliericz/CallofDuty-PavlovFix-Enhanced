@@ -2,6 +2,7 @@ module;
 
 #include <common.hxx>
 #include <array>
+#include <initializer_list>
 #include <atomic>
 #include <cfloat>
 #include <cstring>
@@ -254,7 +255,7 @@ static uintptr_t CgameBase()
 }
 
 // World only trace. Fraction lands at the front of trace_t.
-static bool IsClear(const Vec3& vStart, const Vec3& vEnd)
+static float ClearFraction(const Vec3& vStart, const Vec3& vEnd, int32_t mask = engine::nMaskSolid, uint32_t* surface = nullptr)
 {
     float aTrace[12]{};
     Vec3 vZero{};
@@ -268,11 +269,50 @@ static bool IsClear(const Vec3& vStart, const Vec3& vEnd)
         reinterpret_cast<int32_t>(&vZero),
         reinterpret_cast<int32_t>(&vZero),
         0,
-        engine::nMaskSolid,
+        mask,
     };
 
     reinterpret_cast<fnSystemCalls>(g.nSystemCalls)(const_cast<int32_t*>(aArgs));
-    return aTrace[0] > 0.99f;
+    if (surface) std::memcpy(surface, &aTrace[7], sizeof(*surface));
+    return aTrace[0];
+}
+
+// Player movement stores the last ladder contact normal next to groundEntityNum.
+// Probe across that face at body height, including player clip brushes.
+export float LadderStrafe(float input)
+{
+    const auto base = CgameBase();
+    if (!base || IsMultiplayer() || std::abs(input) < 0.18f) return 0.f;
+    const auto ps = base + g.nPlayerState;
+    const auto origin = *reinterpret_cast<const Vec3*>(ps + 0x14);
+    const auto normal = *reinterpret_cast<const Vec3*>(ps + (IsUnitedOffensive() ? 0x5C : 0x58));
+    const float horizontal = std::hypot(normal.x, normal.y);
+    if (!(horizontal > 0.8f && horizontal < 1.1f)) return 0.f;
+    const Vec3 outward{normal.x / horizontal, normal.y / horizontal, 0.f};
+    const Vec3 right{-outward.y, outward.x, 0.f};
+    const float direction = input < 0.f ? -1.f : 1.f;
+    const auto supported = [&](float side) {
+        for (float height : {20.f, 8.f, 38.f})
+        {
+            auto start = Add(origin, Scale(right, direction * side));
+            start.z += height;
+            uint32_t flags = 0;
+            const auto fraction = ClearFraction(start, Sub(start, Scale(outward, 32.f)), 0x281C011, &flags);
+            if (fraction < 1.f && (flags & 0x8)) return true;
+        }
+        return false;
+    };
+
+    // Allow recovery even when the player's centre is just outside the face.
+    // Slow down near the edge to leave room for lateral momentum.
+    if (!supported(8.f))
+        return !supported(0.f) && supported(14.f) ? input * 0.35f : 0.f;
+    return input * (supported(14.f) ? 0.55f : 0.25f);
+}
+
+static bool IsClear(const Vec3& vStart, const Vec3& vEnd)
+{
+    return ClearFraction(vStart, vEnd) > 0.99f;
 }
 
 // The player's eye this frame, with the tangent of half the fov on each axis.
@@ -352,15 +392,76 @@ static Player ReadPlayer(uintptr_t nCgame)
     return player;
 }
 
-static bool IsTankMission(std::string_view map)
+static std::string_view MapLeaf(std::string_view map)
 {
     const auto sep=map.find_last_of("/\\");
     if(sep!=std::string_view::npos) map.remove_prefix(sep+1);
     if(map.size()>=4 && !_strnicmp(map.data()+map.size()-4,".bsp",4))map.remove_suffix(4);
-    for(const char* name:{"tankdrivecountry","tankdrivetown","kursk"})
-        if(map.size()==std::strlen(name) && !_strnicmp(map.data(),name,map.size()))return true;
+    return map;
+}
+
+// Mission spawners pass their targetname to spawnVehicle. Scope the names
+// to their own map: auto-generated IDs are reused by unrelated entities.
+enum class ArmorMap { None, Country, Town, Kursk };
+static ArmorMap armorMap = ArmorMap::None;
+static ArmorMap TankMission(std::string_view map)
+{
+    map = MapLeaf(map);
+    if (map.size() == 16 && !_strnicmp(map.data(), "tankdrivecountry", map.size())) return ArmorMap::Country;
+    if (map.size() == 13 && !_strnicmp(map.data(), "tankdrivetown", map.size())) return ArmorMap::Town;
+    if (map.size() == 5 && !_strnicmp(map.data(), "kursk", map.size())) return ArmorMap::Kursk;
+    return ArmorMap::None;
+}
+
+static bool EnemyArmor(const char* name)
+{
+    auto matches = [name](std::initializer_list<const char*> names) {
+        for (auto id : names)
+            if (!_stricmp(name, id)) return true;
+        return false;
+    };
+    switch (armorMap)
+    {
+    case ArmorMap::Country:
+        return matches({
+            "auto1522", "auto1523", "auto1556", "auto1558", "auto1559",
+            "auto1560", "auto1561", "auto1562", "auto1563", "auto1564",
+            "auto1780", "auto265", "auto267", "auto279", "auto280",
+            "auto281", "auto283", "auto284", "auto287", "auto288",
+            "auto289",
+        });
+    case ArmorMap::Town:
+        return matches({
+            "auto203", "auto204", "auto205", "auto289", "auto290",
+            "auto305", "auto328", "auto363", "auto404", "auto441",
+            "auto442", "auto452", "auto483",
+        });
+    case ArmorMap::Kursk:
+        return matches({
+            "barrier_panzer", "clear_panzer_1", "clear_panzer_2", "clear_panzer_3", "clear_panzer_4",
+            "clear_tiger_2", "dkramer1018", "dkramer1019", "dkramer1020", "dkramer1038",
+            "dkramer1041", "dkramer1042", "dkramer847", "dkramer848", "dkramer862",
+            "dkramer873", "dkramer941", "dkramer942", "duckshoot_tiger_1", "duckshoot_tiger_2",
+            "duckshoot_tiger_3", "farmpanzer_1", "farmpanzer_2", "farmpanzer_3", "farmpanzer_4",
+            "farmpanzer_5", "stage1_panzer_1", "stage1_panzer_2", "stage1_panzer_3", "stage1_panzer_4",
+            "stage3_elefant_1", "stage3_elefant_2", "stage3_elefant_3", "stage3_tiger_1", "stage3_tiger_2",
+            "tunnel_elefant",
+        });
+    default: return false;
+    }
+}
+// Sicily 2 uses the same PT boat class for the escape boat and pursuers.
+// Only these eight script_vehicle names have script_team=enemy in the map.
+static bool EnemyBoat(std::string_view name)
+{
+    for (auto id : {"natestah560", "natestah563", "natestah720", "natestah795",
+                    "natestah667", "natestah697", "natestah892", "natestah1140"})
+        if (name == id) return true;
     return false;
 }
+
+static bool boatRide = false;
+static bool bomberMap = false;
 static bool tankMap = false;
 export bool DrivingTank() {return tankMap && !IsMultiplayer();}
 export bool FixedGun()
@@ -368,6 +469,13 @@ export bool FixedGun()
     auto base = CgameBase();
     if (!base || IsMultiplayer()) return false;
     const auto flags = *reinterpret_cast<const uint32_t*>(base + g.nPlayerState + g.nPsFlags);
+    if (bomberMap)
+    {
+        if (flags & g.nTurretFlags) return true;
+        const auto weapon = ReadPlayer(base).pWeapon;
+        const char* name = weapon ? *reinterpret_cast<const char* const*>(weapon + cgame::nWeaponName) : nullptr;
+        return name && !_strnicmp(name, "mg_b17_", 7);
+    }
     return (flags & g.nTurretFlags) && !(flags & g.nVehicleFlag) && !tankMap;
 }
 
@@ -473,11 +581,96 @@ static Enemy ReadEnemy(uintptr_t nGame, const uint8_t* pSentient, int32_t nEnemy
 }
 
 // The 360 builds its target list on the server too.
+// UO SP. Bomber also uses the BF109 vehicle class for friendly Spitfires.
+// Only active attack waves have the exact script targetname "bf".
+struct VehicleTarget { int id; Vec3 origin; };
+static std::array<VehicleTarget, 64> vehicleTargets;
+static size_t vehicleCount = 0;
+static int namedVehicles = 0;
+static bool lookupReady = false;
+
+static void ReadVehicleTargets(uintptr_t base, bool sicily2)
+{
+    // Check the script string lookup in each SP game DLL before calling it.
+    const bool uo = IsUnitedOffensive();
+    constexpr uint8_t uoCode[] = {0x0F,0xB7,0x84,0x02,0x8A,0x01,0,0,0x66,0x85,0xC0,0x74,0x9F,0x50,0xFF,0x15};
+    constexpr uint8_t codCode[] = {0x0F,0xB7,0xBF,0x82,0x01,0,0,0x66,0x85,0xFF,0x74,0x0C,0x57,0xFF,0x15};
+    const auto slot = base + (uo ? 0x116398 : 0xE9AA0);
+    const auto call = base + (uo ? 0x605B2 : 0x6AD9A);
+    const auto length = uo ? sizeof uoCode : sizeof codCode;
+    if (!Matches(call, uo ? uoCode : codCode, length) ||
+        *reinterpret_cast<const uintptr_t*>(call + length) != slot) return;
+    using NameFn = const char*(__cdecl*)(unsigned);
+    const auto nameOf = *reinterpret_cast<NameFn const*>(slot);
+    if (!nameOf) return;
+    lookupReady = true;
+    for (int i = 1; i < 2046 && vehicleCount < vehicleTargets.size(); ++i)
+    {
+        const auto ent = reinterpret_cast<const uint8_t*>(base + g.nEntities + i * (uo ? 0x2D0 : 0x2C8));
+        if (!ent[g.nEntityInuse]) continue;
+        const auto id = *reinterpret_cast<const uint16_t*>(ent + (uo ? 0x18A : 0x182));
+        const char* name = id ? nameOf(id) : nullptr;
+        if (!name) continue;
+        if (sicily2)
+        {
+            // The mission hides viewboat until the player takes the gun.
+            if (std::strcmp(name, "viewboat") == 0)
+            {
+                boatRide = !(*reinterpret_cast<const uint32_t*>(ent + 0x13C) & 0x400);
+                continue;
+            }
+            if (!EnemyBoat(name)) continue;
+        }
+        else if (tankMap ? !EnemyArmor(name) : std::strcmp(name, "bf") != 0) continue;
+        ++namedVehicles;
+        // Bomber controls fighter health via script. Do not require the actor damage flag.
+        // _ptboat_gmi signals death at its 2000-point health buffer.
+        if (*reinterpret_cast<const int*>(ent + g.nEntityHealth) > (sicily2 ? 2000 : 0) &&
+            !(*reinterpret_cast<const uint32_t*>(ent + (uo ? 0x13C : 0x134)) & 0x400))
+        {
+            auto point = *reinterpret_cast<const Vec3*>(ent + g.nEntityOrigin);
+            if (tankMap)
+            {
+                if (!ent[g.nEntityTakeDamage]) continue;
+                point.z += 48.f; // hull above the ground-level vehicle origin
+            }
+            if (sicily2) point.z += 36.f; // aim above the waterline
+            vehicleTargets[vehicleCount++] = {i, point};
+        }
+    }
+}
+
+// Sicily's two interior trigger_use brushes have a 15-degree total arc.
+// Adjust only the stock cosine threshold, leaving script gating and reach intact.
+static void WidenElevatorArc(uintptr_t base)
+{
+    const auto triggerUse = *reinterpret_cast<const uint16_t*>(base + 0x1541A8);
+    if (!triggerUse) return;
+    for (int i = 1; i < 2046; ++i)
+    {
+        auto ent = reinterpret_cast<uint8_t*>(base + g.nEntities + i * 0x2D0);
+        if (!ent[g.nEntityInuse] || *reinterpret_cast<const uint16_t*>(ent + 0x134) != triggerUse) continue;
+        const auto pos = *reinterpret_cast<const Vec3*>(ent + g.nEntityOrigin);
+        if (pos.x != -9150.f || pos.y != -3616.f || (pos.z != 2741.f && pos.z != 2233.f)) continue;
+        auto& threshold = *reinterpret_cast<float*>(ent + 0x70);
+        if (std::abs(threshold - std::cos(7.5f * fDegToRad)) < 0.00001f)
+        {
+            threshold = std::cos(45.f * fDegToRad);
+            LogInfo("Sicily elevator: widened trigger {} at z={} to 90 degrees", i, pos.z);
+        }
+    }
+}
+
 static void ServerFrameEnd_Hook(SafetyHookContext&)
 {
     UOTrace::Scope timer(UOTrace::aiTicks);
     if(UOTrace::active) UOTrace::server=UOTrace::clockQ();
     aEnemies = {};
+    vehicleCount = 0;
+    namedVehicles = 0;
+    lookupReady = false;
+    bomberMap = false;
+    boatRide = false;
 
     const auto nGame = reinterpret_cast<uintptr_t>(GetModuleHandleW(GameDll()));
     if (!nGame)
@@ -490,11 +683,34 @@ static void ServerFrameEnd_Hook(SafetyHookContext&)
     current = gameVm;
     const auto map = GameCvarText("mapname");
     current = saved;
-    const bool driving = IsTankMission(map);
+    static std::string lastMap;
+    if (IsUnitedOffensive() && lastMap != map)
+    {
+        lastMap = map;
+        LogInfo("UO assist: map={} mode={}", map, aimMode.load());
+    }
+    armorMap = TankMission(map);
+    const bool driving = armorMap != ArmorMap::None;
     if (driving != tankMap)
-        LogInfo("Controller aim assist: {} on {}",driving?"blocked for tank":"normal rules",map);
+        LogInfo("Controller aim assist: {} on {}",driving?"tank tracking":"normal rules",map);
     tankMap = driving;
-    if (tankMap || !aimMode.load()) return;
+    SetTankView(driving);
+    const auto leaf = MapLeaf(map);
+    if (IsUnitedOffensive() && !IsMultiplayer() && leaf.size() == 7 && !_strnicmp(leaf.data(), "sicily1", 7))
+        WidenElevatorArc(nGame);
+    if (!aimMode.load() || IsMultiplayer()) return;
+    bomberMap = IsUnitedOffensive() && !IsMultiplayer() && leaf.size() == 6 &&
+        !_strnicmp(leaf.data(), "bomber", 6);
+    const bool sicily2 = IsUnitedOffensive() && leaf.size() == 7 &&
+        !_strnicmp(leaf.data(), "sicily2", 7);
+    if (bomberMap || tankMap || sicily2)
+    {
+        current = gameVm;
+        ReadVehicleTargets(nGame, sicily2);
+        current = saved;
+        if (!sicily2 || boatRide) return;
+        // On foot, continue collecting infantry targets as usual.
+    }
     const auto nEnemyTeam = EnemyTeam(nGame + g.nEntities);
     const auto pPool = *reinterpret_cast<uint8_t**>(nGame + g.nSentientPool);
     if (!nEnemyTeam || !pPool)
@@ -811,6 +1027,129 @@ static void Reset()
     aMemory = {};
 }
 
+// Acquire once per L2 press, then follow only that vehicle until release or loss.
+struct VehicleSnap
+{
+    // The rendered turret view can lag input by several frames. Integrate
+    // commands immediately and let the camera gradually correct any drift.
+    struct Axis
+    {
+        float estimate = 0;
+        float follow(float measured, float wanted, float blend, float gain, float limit)
+        {
+            estimate += AngleDifference(estimate, measured) * blend;
+            const float step = std::clamp(AngleDifference(estimate, wanted) * gain, -limit, limit);
+            estimate = std::remainder(estimate + step, 360.f);
+            return step;
+        }
+    };
+    Axis vertical, horizontal;
+    int target = 0;
+    float remaining = 0;
+    bool held = false;
+
+    Vec3 lastOffset{}, velocity{}, lead{};
+    float sampleAge = 0.f;
+
+    Vec3 predict(Vec3 offset, float dt, bool acquiring)
+    {
+        // Use relative positions, independent of turret rotation. Server samples
+        // repeat between ticks, so measure elapsed time between distinct samples.
+        sampleAge += dt;
+        if (acquiring || sampleAge > 0.18f)
+        {
+            lastOffset = offset;
+            velocity = lead = {};
+            sampleAge = 0.f;
+            return offset;
+        }
+        const Vec3 motion = Sub(offset, lastOffset);
+        if (Dot(motion, motion) > 0.01f && sampleAge >= 0.01f)
+        {
+            const Vec3 measured = Scale(motion, 1.f / sampleAge);
+            const float mix = 1.f - std::exp(-sampleAge / 0.055f);
+            velocity = Add(velocity, Scale(Sub(measured, velocity), mix));
+            lastOffset = offset;
+            sampleAge = 0.f;
+        }
+
+        // All three B-17 guns fire projectiles at 20,000 units/s. Limit
+        // extrapolation on turns and keep the correction within 1.5 degrees.
+        const float range = Length(offset);
+        const Vec3 radial = Scale(offset, 1.f / range);
+        const Vec3 lateral = Sub(velocity, Scale(radial, Dot(velocity, radial)));
+        const float flight = (std::min)(range / 20000.f, 0.8f);
+        const float fade = std::clamp((0.16f - sampleAge) / 0.08f, 0.f, 1.f);
+        const float cap = range * std::tan(1.5f * fDegToRad);
+        const Vec3 desired = Scale(lateral, fade * (std::min)(flight, cap / (std::max)(Length(lateral), 0.01f)));
+        lead = Add(lead, Scale(Sub(desired, lead), 1.f - std::exp(-dt / 0.04f)));
+        return Add(offset, lead);
+    }
+
+    void step(const View& view, float dt)
+    {
+        if (held && !target) return;
+        const bool acquiring = !held;
+        float best = FLT_MAX;
+        int selected = 0;
+        int onScreen = 0, blocked = 0;
+        Vec3 delta{};
+        for (size_t i = 0; i < vehicleCount; ++i)
+        {
+            const auto& vehicle = vehicleTargets[i];
+            if (held && vehicle.id != target) continue;
+            const auto offset = Sub(vehicle.origin, view.vOrigin);
+            const float depth = Dot(offset, view.vForward);
+            if (!(depth > 1.f && std::abs(Dot(offset, view.vLeft)) < depth * view.fTanHalfX &&
+                std::abs(Dot(offset, view.vUp)) < depth * view.fTanHalfY)) continue;
+            ++onScreen;
+            const float right = -Dot(offset, view.vLeft);
+            const float up = Dot(offset, view.vUp);
+            const float angle = std::atan2(std::hypot(right, up), depth) / fDegToRad;
+            // Typical Bomber engagements span 6k-30k units. Keep a direct aim
+            // unbeatable and cap the advantage of a nearer, off-axis vehicle.
+            const float weight = std::clamp((depth - 6000.f) / 24000.f, 0.f, 1.f);
+            const float score = angle * (1.f + 0.65f * weight);
+            const bool inCone = angle < (tankMap ? 16.f : boatRide ? 20.f : 30.f);
+            const float trace = inCone ? ClearFraction(view.vOrigin, vehicle.origin) : -1.f;
+            if (!held)
+                LogInfo("Vehicle candidate: id={} x={:.3f} y={:.3f} angle={:.2f} depth={:.0f} score={:.3f} trace={:.4f} {}",
+                    vehicle.id, right / (depth * view.fTanHalfX), up / (depth * view.fTanHalfY),
+                    angle, depth, score, trace, !inCone ? "outside" : trace > 0.99f ? "eligible" : "blocked");
+            if (!inCone) continue;
+            if (!(trace > 0.99f)) { ++blocked; continue; }
+            if (!(score < best)) continue;
+            best = score;
+            selected = vehicle.id;
+            delta = offset;
+        }
+        if (!held)
+        {
+            LogInfo("Vehicle: onScreen={} blocked={} target={} distance={:.0f}",
+                onScreen, blocked, selected, Length(delta));
+            remaining = 0.22f;
+        }
+        if (held && !selected)
+            LogInfo("Vehicle: lost target={} onScreen={} blocked={}", target, onScreen, blocked);
+        held = true;
+        target = selected;
+        if (!target) { remaining = 0; return; }
+
+        if (bomberMap) delta = predict(delta, dt, acquiring);
+        const auto pitch = [](Vec3 v) { return -std::atan2(v.z, std::hypot(v.x, v.y)) / fDegToRad; };
+        const auto yaw = [](Vec3 v) { return std::atan2(v.y, v.x) / fDegToRad; };
+        const float tick = (std::min)(dt, 0.05f);
+        const float blend = acquiring ? 1.f : 1.f - std::exp(-tick / 0.16f);
+        const float gain = 1.f - std::exp(-tick / 0.030f);
+        const float fraction = remaining > tick ? (std::min)(tick / remaining, gain) : gain;
+        const float limit = 150.f * (std::min)(tick, 0.025f);
+        Result.fPitchSnap = vertical.follow(pitch(view.vForward), pitch(delta), blend, fraction, limit);
+        Result.fYawSnap = horizontal.follow(yaw(view.vForward), yaw(delta), blend, fraction, limit);
+        remaining = (std::max)(0.f, remaining - tick);
+    }
+};
+static VehicleSnap vehicleSnap;
+
 static void Update(float fDelta, bool bSnapPressed)
 {
     Result.fYawAdjust = Result.fPitchSnap = Result.fYawSnap = 0.0f;
@@ -818,8 +1157,30 @@ static void Update(float fDelta, bool bSnapPressed)
     const auto nBase = CgameBase();
     if(!bSnapPressed)gun={};
     const int mode = aimMode.load();
-    if (tankMap || !mode || IsMultiplayer() || !nBase || fDelta <= 0.0f)
+    static bool lastL2 = false;
+    if (bSnapPressed && !lastL2 && (tankMap || IsUnitedOffensive()) && nBase && !IsMultiplayer())
+    {
+        const auto flags = *reinterpret_cast<const uint32_t*>(nBase + g.nPlayerState + g.nPsFlags);
+        LogInfo("L2: tank={} bomber={} boat={} mode={} dt={} flags={:x} gun={} lookup={} named={} active={}",
+            tankMap, bomberMap, boatRide, mode, fDelta, flags, FixedGun(), lookupReady, namedVehicles, vehicleCount);
+    }
+    lastL2 = bSnapPressed;
+    const bool vehicleAim = tankMap || boatRide || (bomberMap && FixedGun());
+    if (vehicleAim && bSnapPressed && fDelta == 0.f && mode)
+        return Reset(); // No input time elapsed. Preserve the current L2 selection.
+    if (!mode || IsMultiplayer() || !nBase || fDelta <= 0.0f)
+    {
+        vehicleSnap = {};
         return Reset();
+    }
+    if (!vehicleAim || !bSnapPressed) vehicleSnap = {};
+    if (bomberMap || tankMap || boatRide)
+    {
+        Reset();
+        gun = {};
+        if (bSnapPressed && vehicleAim) vehicleSnap.step(ReadView(nBase + g.nRefdef), fDelta);
+        return;
+    }
 
     const auto player = ReadPlayer(nBase);
     if(!bSnapPressed || !FixedGun())gun={};

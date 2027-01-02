@@ -32,6 +32,13 @@ The middle column lists features from [TGP482’s original release](README.upstr
 | Performance | FPS limit, FPS counter and fullscreen fixes | Frame pacing changes, 117 FPS cap and HDR presentation improvements |
 | Compatibility | EAX options, intro playback fixes, high-resolution screenshots and Alt+Tab fixes | Clean video margins and **experimental AMD water** for the stock campaigns |
 
+## New in 1.3.0
+
+- **Vehicle aim assist.** Hold L2 / LT to follow an enemy tank in Tank Drive Country, Tank Drive Town or Kursk, a fighter in Bomber, or a patrol boat during the Sicily 2 escape. Bomber adds a small lead for moving aircraft. Release and press again to select a new target.
+- **Ladder controls.** The left stick lets you move back toward the middle and slows lateral movement near the edges.
+- **Aiming down sights.** Full ADS uses a 15% wider field of view, capped at your normal FOV. The transition follows optical zoom to avoid a bounce when lowering the weapon. L2 / LT keeps the tank view steady.
+- **United Offensive.** The binocular mask keeps its original proportions while panning. Both interior elevator controls in Sicily 1 accept a wider approach angle.
+
 ## New in 1.2.1
 
 - **Compass and vehicles.** A faceted gold star marks objectives, including those above and below you. Redrawn tank silhouettes, rotating turret and health frame retain the original layout.
@@ -105,7 +112,8 @@ These are the default bindings. The first button name is for DualSense and the s
 - **Square / X** prioritizes Use over Reload near an interactive object or while operating a mounted weapon. Planting explosives no longer triggers a simultaneous reload.
 - **L1 or R1 / LB or RB** selects and throws the equipped grenade type. Tap to throw or hold and release to control the timing. Switching weapons, firing or opening the menu cancels a pending throw. Triangle / Y still switches weapons.
 - **L2 / LT on a mounted machine gun** makes one smooth aim correction toward a visible target. Hold the trigger to stay in control without snapping between enemies. Release and press again to reacquire.
-- **Tank missions** use separate thresholds for throttle and steering so slight sideways stick movement is less likely to cause weaving. Turret control stays independent. Aim assist and quick grenades are disabled on the three supported tank maps.
+- **Tank missions** use separate thresholds for throttle and steering so slight sideways stick movement is less likely to cause weaving. Turret control stays independent. Hold L2 / LT to track a tank without zooming. Quick grenades stay disabled.
+- **Vehicle tracking** requires controller aim assist. Point near a visible enemy and hold L2 / LT to track it. Fire manually with R2 / RT. If the target disappears, release and press again. Tracking also works in Bomber and during the Sicily 2 boat escape.
 - **Button Icons** switches between DualSense and Xbox prompts independently of the physical layout. The mission objectives prompt now shows the DualSense Share icon. Icons align with the surrounding text at six font sizes. The first-launch helper builds both sets from local game fonts.
 - **Controller → View Controls** opens an interactive diagram in the game menu or F10 panel. It highlights pressed buttons and reflects the selected layout, Southpaw mode and campaign.
 
